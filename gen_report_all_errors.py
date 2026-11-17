@@ -259,7 +259,7 @@ def get_int(row, *keys, default=0):
 QUERIES = [
     # Q1 — all downstream errors by system + status code
     ("Q1_system_status_breakdown",
-     "source logs | filter $l.subsystemname == 'ambassador-service-java-backend' "
+     "source logs | filter $l.subsystemname == 'ambassador-v2-service-java-backend' "
      "| filter $d.system != null | filter $d.system_status_code >= 400 "
      "| groupby $d.system, $d.system_status_code aggregate count() as cnt, "
      "avg($d.service_response_time) as avg_rt, max($d.service_response_time) as max_rt "
@@ -267,25 +267,25 @@ QUERIES = [
 
     # Q2 — total downstream error count
     ("Q2_total_errors",
-     "source logs | filter $l.subsystemname == 'ambassador-service-java-backend' "
+     "source logs | filter $l.subsystemname == 'ambassador-v2-service-java-backend' "
      "| filter $d.system != null | filter $d.system_status_code >= 400 | count"),
 
     # Q3 — by system (rolled up)
     ("Q3_by_system",
-     "source logs | filter $l.subsystemname == 'ambassador-service-java-backend' "
+     "source logs | filter $l.subsystemname == 'ambassador-v2-service-java-backend' "
      "| filter $d.system != null | filter $d.system_status_code >= 400 "
      "| groupby $d.system aggregate count() as cnt, avg($d.service_response_time) as avg_rt "
      "| orderby cnt desc"),
 
     # Q4 — by status code distribution
     ("Q4_by_status_code",
-     "source logs | filter $l.subsystemname == 'ambassador-service-java-backend' "
+     "source logs | filter $l.subsystemname == 'ambassador-v2-service-java-backend' "
      "| filter $d.system != null | filter $d.system_status_code >= 400 "
      "| countby $d.system_status_code desc"),
 
     # Q5 — top API endpoints per system (all errors)
     ("Q5_api_breakdown",
-     "source logs | filter $l.subsystemname == 'ambassador-service-java-backend' "
+     "source logs | filter $l.subsystemname == 'ambassador-v2-service-java-backend' "
      "| filter $d.system != null | filter $d.system_status_code >= 400 "
      "| redact $d.system_api matching /\\b[0-9]+\\b/ to '*' "
      "| create $d.system_api from splitParts($d.system_api, '?', 1) "
@@ -294,7 +294,7 @@ QUERIES = [
 
     # Q6 — account breakdown (interceptor — ambassador 500s, which covers all downstream errors)
     ("Q6_account_breakdown",
-     "source logs | filter $l.subsystemname == 'ambassador-service-java-backend' "
+     "source logs | filter $l.subsystemname == 'ambassador-v2-service-java-backend' "
      "| filter $d.logger_name == 'com.birdeye.ambassador.interceptor.AmbassadorRequestInterceptor' "
      "| filter $d.message:string.startsWith('AmbassadorRequestInterceptor-afterCompletion') "
      "| filter $d.message:string.contains('status:500') "
@@ -306,7 +306,7 @@ QUERIES = [
 
     # Q7 — by request source (ambassador 500s)
     ("Q7_by_source",
-     "source logs | filter $l.subsystemname == 'ambassador-service-java-backend' "
+     "source logs | filter $l.subsystemname == 'ambassador-v2-service-java-backend' "
      "| filter $d.logger_name == 'com.birdeye.ambassador.interceptor.AmbassadorRequestInterceptor' "
      "| filter $d.message:string.startsWith('AmbassadorRequestInterceptor-afterCompletion') "
      "| filter $d.message:string.contains('status:500') "
@@ -315,7 +315,7 @@ QUERIES = [
 
     # Q8 — ambassador endpoints (ambassador 500s)
     ("Q8_ambassador_endpoints",
-     "source logs | filter $l.subsystemname == 'ambassador-service-java-backend' "
+     "source logs | filter $l.subsystemname == 'ambassador-v2-service-java-backend' "
      "| filter $d.logger_name == 'com.birdeye.ambassador.interceptor.AmbassadorRequestInterceptor' "
      "| filter $d.message:string.startsWith('AmbassadorRequestInterceptor-afterCompletion') "
      "| filter $d.message:string.contains('status:500') "
@@ -326,7 +326,7 @@ QUERIES = [
 
     # Q9 — per-account per-URI (ambassador 500s)
     ("Q9_per_account_uri",
-     "source logs | filter $l.subsystemname == 'ambassador-service-java-backend' "
+     "source logs | filter $l.subsystemname == 'ambassador-v2-service-java-backend' "
      "| filter $d.logger_name == 'com.birdeye.ambassador.interceptor.AmbassadorRequestInterceptor' "
      "| filter $d.message:string.startsWith('AmbassadorRequestInterceptor-afterCompletion') "
      "| filter $d.message:string.contains('status:500') "
@@ -340,7 +340,7 @@ QUERIES = [
 
     # Q10 — near-timeout slow calls (>24s, succeeded)
     ("Q10_near_timeout",
-     "source logs | filter $l.subsystemname == 'ambassador-service-java-backend' "
+     "source logs | filter $l.subsystemname == 'ambassador-v2-service-java-backend' "
      "| filter $d.service_response_time > 24000 "
      "| filter $d.system_status_code < 400 | filter $d.system_status_code > 0 "
      "| redact $d.system_api matching /\\b[0-9]+\\b/ to '*' "
@@ -350,7 +350,7 @@ QUERIES = [
 
     # Q11 — timeout-only breakdown (408/504) by system
     ("Q11_timeout_by_system",
-     "source logs | filter $l.subsystemname == 'ambassador-service-java-backend' "
+     "source logs | filter $l.subsystemname == 'ambassador-v2-service-java-backend' "
      "| filter $d.system != null "
      "| filter $d.system_status_code == 408 || $d.system_status_code == 504 "
      "| groupby $d.system aggregate count() as cnt, avg($d.service_response_time) as avg_rt "
@@ -407,7 +407,7 @@ for _ki in KNOWN_ISSUES:
     _m = _ki["match"].replace("'", "\\'")
     QUERIES.append((
         _ki_label(_ki),
-        "source logs | filter $l.subsystemname == 'ambassador-service-java-backend' "
+        "source logs | filter $l.subsystemname == 'ambassador-v2-service-java-backend' "
         "| filter $d.system != null | filter $d.system_status_code >= 400 "
         f"| filter $d.{_f}:string.contains('{_m}') | count"))
 
@@ -911,7 +911,7 @@ tr:hover td {background:#f8f9fa}
 <div class="container">
 
 <h1>Ambassador Error Analysis &mdash; Daily Report</h1>
-<div class="subtitle">Period: {START_IST} &mdash; {END_IST} ({WINDOW_LABEL}) &nbsp;|&nbsp; Service: ambassador-service-java-backend &nbsp;|&nbsp; Generated: {generated_ts}</div>
+<div class="subtitle">Period: {START_IST} &mdash; {END_IST} ({WINDOW_LABEL}) &nbsp;|&nbsp; Service: ambassador-v2-service-java-backend &nbsp;|&nbsp; Generated: {generated_ts}</div>
 
 {stat_grid_html}
 
