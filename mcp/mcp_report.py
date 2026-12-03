@@ -295,6 +295,10 @@ def build(data, lo, hi, biz, users, generated, window_label, notes, partial_last
     inwin = lambda r: r["day"] in di
     scoped = biz is not None or bn is not None or users is not None
 
+    sess_days = sorted(r["day"] for r in data["sessions"] if inwin(r))
+    sess_from = di[sess_days[0]] if sess_days else None      # first day the log carries session ids (all users)
+    acct_calls = []                                           # filtered reports: (day, biz, uid, calls)
+
     # Filtered report: every tool-call view is rebuilt from the calls tied to the scope (see attribute()).
     attr = None
     if scoped and "callraw" in data:
@@ -312,6 +316,7 @@ def build(data, lo, hi, biz, users, generated, window_label, notes, partial_last
             a_rows[(c["day"], c.get("client"), c.get("xac"), c.get("ua"))] += 1
             if c.get("cs"): s_rows[(c["day"], c["cs"])] += 1
             u_rows[(c["day"], f"{em} · user {u}", c.get("tool"))] += 1
+            acct_calls.append((c["day"], int(b), int(u)))
         data = dict(data)
         data["tools"] = [{"day": d, "tool": t, "calls": n} for (d, t), n in t_rows.items()]
         data["agents"] = [{"day": d, "client": cl, "xac": xa, "ua": ua, "calls": n} for (d, cl, xa, ua), n in a_rows.items()]
@@ -413,6 +418,9 @@ def build(data, lo, hi, biz, users, generated, window_label, notes, partial_last
         "unmatched": unmatched, "partialLast": partial_last,
         "backendRatio": f"{backend_total / calls_total:.2f}" if calls_total else "—",
         "attribution": attr,
+        "sessFrom": sess_from,
+        "acctCalls": [[di[d], acct_i[b], auth_i[u], n] for (d, b, u), n in sorted(collections.Counter(acct_calls).items())
+                      if b in acct_i and u in auth_i],
     }
 
 
@@ -447,7 +455,7 @@ def summary(model, top_users=0):
     for d, a, c in M["agentDay"]: agent_c[M["agents"][a]["name"]] += c
     lab = lambda a: str(M["acct"][a][0]) + (f" {M['acct'][a][1]}" if M["acct"][a][1] else "")
     return {
-        "calls": sum(tool_c.values()), "accounts": len(M["acct"]), "users": len(M["auth"]),
+        "calls": sum(tool_c.values()), "callers": len({u for d, u, t, b in M["outDay"]}), "accounts": len(M["acct"]), "users": len(M["auth"]),
         "internal": sum(1 for u in M["auth"] if u[2]), "requests": sum(acct_req.values()), "bns": len(M["bns"]),
         "top_accounts": [(lab(a), n) for a, n in top(acct_req, 5)],
         "top_users": [(M["auth"][u][1], n) for u, n in top(user_req, top_users)] if top_users else [],

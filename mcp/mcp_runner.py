@@ -39,6 +39,39 @@ def count(n, one, many=None):
     return f"{fmt(n)} {one if n == 1 else (many or one + 's')}"
 
 
+def slack_text(model, label, scope, who="", top_users=0):
+    """The Slack summary posted with the dashboard. Every figure here is also in the dashboard."""
+    s = mcp_report.summary(model, top_users)
+    days, a = model["days"], model.get("attribution")
+    lines = [f"✅ **ReportPulse MCP usage — {label}** ({days[0]}" + ("" if len(days) == 1 else f" → {days[-1]}") + ", UTC)",
+             f"🔎 Scope: {scope}{who}", "",
+             f"🛠️ **{count(s['calls'], 'tool call')}**" + (" _(tied to this scope)_" if a else " _(all users, exact)_")
+             + (f" · 👥 {count(s['callers'], 'user')} called a tool" if a else ""),
+             f"🏢 **{count(s['accounts'], 'account')}** · 📍 {count(s['bns'], 'business number')} · "
+             f"👤 **{count(s['users'], 'signed-in user')}** ({fmt(s['internal'])} internal) · {count(s['requests'], 'sign-in')}"]
+    if model.get("unmatched"):
+        lines.append("⚠️ No activity in this window for: " + ", ".join(map(str, model["unmatched"])))
+    lines += ["⚠️ " + n for n in model["notes"] if n.startswith("Each id has activity on its own")]
+    if s["top_accounts"]:
+        lines.append("🔺 Top accounts by sign-ins: " + ", ".join(f"{x} ({fmt(n)})" for x, n in s["top_accounts"]))
+    if s["top_users"]:
+        lines.append("👥 Top users by sign-ins (masked): " + ", ".join(f"`{u}` ({fmt(n)})" for u, n in s["top_users"]))
+    if s["top_tools"]:
+        lines.append("🧰 Top tools by calls: " + ", ".join(f"`{t}` ({fmt(n)})" for t, n in s["top_tools"]))
+    if s["top_agents"]:
+        lines.append("🤖 Agents by calls: " + ", ".join(f"{x} ({fmt(n)})" for x, n in s["top_agents"]))
+    lines += ["", "📎 Full interactive report attached — download and open in a browser. Internal use only."]
+    if a:
+        lost = a["all"] - a["tied"]
+        lines.append(f"_Everything above is limited to this scope. Tool calls are tied to accounts/users through their sign-in line "
+                     f"({fmt(a['direct'])}) or agent session ({fmt(a['session'])})"
+                     + (f"; across all accounts {fmt(lost)} of {fmt(a['all'])} calls in this window ({lost / a['all'] * 100:.0f}%) "
+                        f"could not be tied to anyone, so this scope may be missing a few._" if lost and a["all"] else "._"))
+    else:
+        lines.append("_All accounts and users. Per-user tool calls in the dashboard are estimates (the tool-call log has no user id)._")
+    return "\n".join(lines)
+
+
 def main():
     env = os.environ.get
     start, end = env("MCP_START", ""), env("MCP_END") or env("MCP_START", "")
@@ -104,39 +137,13 @@ def main():
     with open(out, "w", encoding="utf-8") as f:
         f.write(html)
 
-    s = mcp_report.summary(model, top_users)
-    lines = [f"✅ **ReportPulse MCP usage — {label}** ({days[0]}" + ("" if len(days) == 1 else f" → {days[-1]}") + ", UTC)",
-             f"🔎 Scope: {scope}{who}", "",
-             f"🛠️ **{count(s['calls'], 'tool call')}**" + (" _(tied to this scope)_" if model.get("attribution") else " _(all users, exact)_"),
-             f"🏢 **{count(s['accounts'], 'account')}** · 📍 {count(s['bns'], 'business number')} · "
-             f"👤 **{count(s['users'], 'user')}** ({s['internal']} internal) · {count(s['requests'], 'authenticated request')}"]
-    if model.get("unmatched"):
-        lines.append("⚠️ No activity in this window for: " + ", ".join(map(str, model["unmatched"])))
-    lines += ["⚠️ " + n for n in model["notes"] if n.startswith("Each id has activity on its own")]
-    if s["top_accounts"]:
-        lines.append("🔺 Top accounts: " + ", ".join(f"{a} ({fmt(n)})" for a, n in s["top_accounts"]))
-    if s["top_users"]:
-        lines.append("👥 Top users (masked): " + ", ".join(f"`{u}` ({fmt(n)})" for u, n in s["top_users"]))
-    if s["top_tools"]:
-        lines.append("🧰 Top tools: " + ", ".join(f"`{t}` ({fmt(n)})" for t, n in s["top_tools"]))
-    if s["top_agents"]:
-        lines.append("🤖 Agents: " + ", ".join(f"{a} ({fmt(n)})" for a, n in s["top_agents"]))
-    a = model.get("attribution")
-    lines += ["", "📎 Full interactive report attached — download and open in a browser. Internal use only."]
-    if a:
-        lost = a["all"] - a["tied"]
-        lines.append(f"_Everything above is limited to this scope. Tool calls are tied to accounts/users through their sign-in line "
-                     f"({fmt(a['direct'])}) or agent session ({fmt(a['session'])})"
-                     + (f"; across all accounts {fmt(lost)} of {fmt(a['all'])} calls in this window ({lost / a['all'] * 100:.0f}%) "
-                        f"could not be tied to anyone, so this scope may be missing a few._" if lost and a["all"] else "._"))
-    else:
-        lines.append("_All accounts and users. Per-user tool calls in the dashboard are estimates (the tool-call log has no user id)._")
+    text = slack_text(model, label, scope, who, top_users)
 
     try:
         slack.update(post_id, f"{header}\n\n▰▰▰▰  ✅ **Done** — report posted below.")
     except Exception:
         pass
-    slack.upload(out, text="\n".join(lines), filename=os.path.basename(out))
+    slack.upload(out, text=text, filename=os.path.basename(out))
     reported()
     return 0
 

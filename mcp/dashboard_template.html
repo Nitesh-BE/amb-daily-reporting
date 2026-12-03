@@ -222,7 +222,10 @@ const agentFL=firstLast(nA,D.agentDay,1);
 const callerFL=firstLast(D.callers.length,D.outDay,1);
 const authFL=firstLast(D.auth.length,D.authDay,1);
 const acctFL=firstLast(D.acct.length,D.acctDay,1);
-const firstSess=D.sessions.length?Math.min(...D.sessions.map(r=>r[0])):ND;
+const firstSess=D.sessFrom==null?ND:D.sessFrom;   // first day the log carries session ids (all users), not this scope's first session
+const SESS_OK=D.sessFrom!=null;
+const plural=(n,one,many)=>fmt(n)+' '+(Math.round(n)===1?one:(many||one+'s'));
+const acctCallsDay=D.acctCalls||[];
 const lastDayIdx=D.partialLast?ND-1:-1;   // only a day that is still being logged is partial
 const NAMED=D.acct.some(a=>a[1]);           // business names show only if found in the logs
 const EVER_USED=new Set(D.toolDay.map(r=>r[1])).size;   // tools with at least one exact tools/call
@@ -412,9 +415,7 @@ function buckets(lo,hi,gran){
   if(gran==='day'){for(let d=lo;d<=hi;d++)bs.push({lo:d,hi:d,days:1,label:fmtDay(d),full:fmtLong(d),partial:d===lastDayIdx});return bs;}
   let c=null;
   for(let d=lo;d<=hi;d++){const k=weekKey(d);if(!c||c.k!==k){c={k,lo:d,hi:d,days:0};bs.push(c);}c.hi=d;c.days++;}
-  bs.forEach(b=>{const mon=new Date(dayDate(0)+b.k*864e5),sun=new Date(dayDate(0)+(b.k+6)*864e5);
-    const f=d=>MON[d.getUTCMonth()]+' '+d.getUTCDate();
-    b.label=f(mon);b.full='Week of '+f(mon)+' – '+f(sun);b.partial=b.days<7||b.hi===lastDayIdx;});
+  bs.forEach(b=>{b.label=fmtDay(b.lo);b.full=b.lo===b.hi?fmtLong(b.lo):fmtDay(b.lo)+' – '+fmtDay(b.hi);b.partial=b.days<7||b.hi===lastDayIdx;});
   return bs;
 }
 function bucketMetrics(b){
@@ -423,7 +424,7 @@ function bucketMetrics(b){
   let nw=0,cum=0;D.auth.forEach((_,u)=>{const f=authFL.f[u];if(f<=b.hi){cum++;if(f>=b.lo)nw++;}});
   return{calls,active:act.size,nw,cum,sess:ss.size};
 }
-const partialNote=b=>b.partial?(st.gran==='week'?'Partial week ('+b.days+' of 7 days in range, incl. today)':'Partial day (data pulled mid-day)'):null;
+const partialNote=b=>b.partial?(st.gran==='week'?(b.days<7?'Partial week: '+plural(b.days,'day')+' of this Mon–Sun week '+(b.days===1?'is':'are')+' in the report':'')+(b.hi===lastDayIdx?(b.days<7?'; ':'')+'includes today (still being logged)':''):'Partial day (still being logged)'):null;
 
 /* ---------- views ---------- */
 function renderOverview(root){
@@ -433,11 +434,11 @@ function renderOverview(root){
   root.append(h('div',{class:'tiles'},
     tile('Tool calls',fmt(S.calls),D.attribution?'tied to this scope':null,P?deltaEl(S.calls,P.calls,R.n):null),
     tile('Accounts',fmt(S.acct.size),fmt(S.bnSeen.size)+' business number'+(S.bnSeen.size===1?'':'s'),P?deltaEl(S.acct.size,P.acct.size,R.n):null),
-    tile('Authenticated users',fmt(S.authU.size),aInt+' internal · '+(S.authU.size-aInt)+' external',P?deltaEl(S.authU.size,P.authU.size,R.n):null),
+    tile('Signed-in users',fmt(S.authU.size),aInt+' internal · '+(S.authU.size-aInt)+' external',P?deltaEl(S.authU.size,P.authU.size,R.n):null),
     tile('Users who called a tool',fmt(S.callers.size),D.attribution?'in this scope · tied to sign-in':'estimated · from masked emails',P?deltaEl(S.callers.size,P.callers.size,R.n):null),
-    tile('AI agents',String(ident),unid?'identified clients · +'+unid+' unidentified':'identified clients'),
-    tile('Tools used',String(S.tool.size),'of '+EVER_USED+' used in this report'),
-    tile('Agent sessions',R.hi<firstSess||!D.sessions.length?'—':fmt(S.sess.size),D.sessions.length?(firstSess>0?'tracked from '+fmtDay(firstSess)+' only':'distinct agent sessions'):'none in window')));
+    tile('AI agents',String(ident),(ident===1?'identified client':'identified clients')+(unid?' · +'+unid+' unidentified':'')),
+    tile('Tools used',String(S.tool.size),'distinct tools called'),
+    tile('Agent sessions',!SESS_OK?'—':fmt(S.sess.size),!SESS_OK?'not logged in this window':(firstSess>0?'logged from '+fmtDay(firstSess)+' only':'distinct agent sessions'))));
   // highlights
   const items=[];
   let pk=R.lo;for(let d=R.lo;d<=R.hi;d++)if(callsDay[d]>callsDay[pk])pk=d;
@@ -447,9 +448,9 @@ function renderOverview(root){
   if(ag.length)items.push(['Leading agent',h('span',null,h('b',{text:D.agents[ag[0][0]].name}),' — '+pct(ag[0][1]/S.calls*100)+' of calls.')]);
   let oa=0;S.agent.forEach((c,a)=>{if(D.agents[a].group==='OpenAI')oa+=c;});
   const oaFirst=Math.min(ND,...D.agents.map((a,i)=>a.group==='OpenAI'?agentFL.f[i]:ND));
-  items.push(['Non-Anthropic clients',h('span',null,h('b',{text:pct(oa/S.calls*100)}),' of calls come from OpenAI clients'+(oaFirst<ND?' (first seen '+fmtDay(oaFirst)+').':' — none in this report.'))]);
+  if(S.calls)items.push(['Non-Anthropic clients',h('span',null,h('b',{text:pct(oa/S.calls*100)}),' of calls come from OpenAI clients'+(oaFirst<ND?' (first seen '+fmtDay(oaFirst)+').':' — none in this report.'))]);
   const est=[...S.callers.values()].map(o=>o.est).sort((a,b)=>b-a),tot=est.reduce((a,b)=>a+b,0);
-  if(est.length){const k=Math.max(1,Math.floor(est.length*0.1));items.push(['Concentration',h('span',null,'The top 10% of tool-calling users (',h('b',{text:String(k)}),') make ',h('b',{text:pct(est.slice(0,k).reduce((a,b)=>a+b,0)/tot*100,0)}),' of calls'+(D.attribution?'.':' (estimated).'))]);}
+  if(est.length>=10){const k=Math.max(1,Math.floor(est.length*0.1));items.push(['Concentration',h('span',null,'The top 10% of tool-calling users (',h('b',{text:String(k)}),') make ',h('b',{text:pct(est.slice(0,k).reduce((a,b)=>a+b,0)/tot*100,0)}),' of calls'+(D.attribution?'.':' (estimated).'))]);}
   root.append(h('div',{class:'hl-strip'},items.map(([k,v])=>h('div',{class:'hl-item'},h('span',{class:'k',text:k}),v))));
   // usage over time
   const bs=buckets(R.lo,R.hi,st.gran),ms=bs.map(bucketMetrics);
@@ -460,11 +461,11 @@ function renderOverview(root){
   if(st.trendView==='chart'){
     trendBody.push(h('div',{class:'note',style:'margin:0 0 4px;font-weight:600;color:var(--ink)',text:'Tool calls'}),host1,
       h('div',{class:'note',style:'margin:12px 0 4px;font-weight:600;color:var(--ink)',text:'Users'}),
-      legend([{name:'Active users (authenticated)',color:'var(--s1)'},{name:'Cumulative users in window',color:MUTED}],'line'),host2,
+      legend([{name:'Active users (signed in)',color:'var(--s1)'},{name:'Cumulative users in window',color:MUTED}],'line'),host2,
       h('div',{class:'note',text:'Lighter bars / hollow markers = partial period. Hover or tab onto a period for exact values; switch to Table for the full numbers.'}));
   }else{
     trendBody.push(dataTable({static:true,id:r=>r.label,rows:bs.map((b,i)=>({b,m:ms[i]})),cols:[
-      {key:'p',label:unit==='Weekly'?'Week starting':'Day',val:r=>r.b.label+(r.b.partial?' *':'')},
+      {key:'p',label:unit==='Weekly'?'Week (from)':'Day',val:r=>r.b.label+(r.b.partial?' *':'')},
       {key:'d',label:'Days',num:true,val:r=>r.b.days},
       {key:'c',label:'Tool calls',num:true,val:r=>r.m.calls},
       {key:'cd',label:'Calls / day',num:true,val:r=>Math.round(r.m.calls/r.b.days)},
@@ -472,7 +473,7 @@ function renderOverview(root){
       {key:'n',label:'New users',num:true,val:r=>r.m.nw},
       {key:'u',label:'Cumulative users',num:true,val:r=>r.m.cum},
       {key:'s',label:'Agent sessions',num:true,val:r=>r.m.sess,fmt:v=>v?fmt(v):'—'}]}),
-      h('div',{class:'note',text:'* partial period. Agent sessions are only reported from '+fmtDay(firstSess)+'. Active/new/cumulative users count distinct authenticated user ids.'}));
+      h('div',{class:'note',text:'* partial period. '+(!SESS_OK?'Agent session ids are not logged in this window. ':firstSess>0?'Agent session ids are only logged from '+fmtDay(firstSess)+'. ':'')+'Active/new/cumulative users count distinct signed-in user ids.'}));
   }
   root.append(card('Usage over time',unit+' · '+R.label+' ('+rangeText(R)+')',right,...trendBody));
   if(st.trendView==='chart'){
@@ -496,7 +497,7 @@ function renderOverview(root){
     card('Top AI agents','By tool calls · '+R.label,link('agents','All agents'),ranked(aitems,{})),
     card('Top tools','By tool calls · '+R.label+' · '+S.tool.size+(S.tool.size===1?' tool used':' tools used'),link('tools','All tools'),ranked(titems,{}))));
   const acItems=[...S.acct].sort((a,b)=>b[1].reqs-a[1].reqs).slice(0,10).map(([a,o])=>({label:acctLabel(a),value:o.reqs}));
-  if(acItems.length)root.append(card('Top accounts','By sign-ins (authenticated requests, not tool calls) · '+R.label+' · '+S.acct.size+' account'+(S.acct.size===1?'':'s'),link('accounts','All accounts'),ranked(acItems,{})));
+  if(acItems.length)root.append(card('Top accounts','By sign-ins (not tool calls) · '+R.label+' · '+S.acct.size+' account'+(S.acct.size===1?'':'s'),link('accounts','All accounts'),ranked(acItems,{})));
 }
 
 function renderAgents(root){
@@ -515,7 +516,7 @@ function renderAgents(root){
   const host=h('div',{class:'chartbox'});
   let body;
   if(st.mixView==='chart')body=[legend(defs.map(d=>({name:d.name,color:d.color}))),host,h('div',{class:'note',text:'Colours follow the agent, not its rank in the current filter. Lighter segments = partial period. Hover or tab onto a period for exact values.'})];
-  else body=[dataTable({static:true,id:r=>r.b.label,rows:bs.map((b,i)=>({b,i})),cols:[{key:'p',label:st.gran==='week'?'Week starting':'Day',val:r=>r.b.label+(r.b.partial?' *':'')},
+  else body=[dataTable({static:true,id:r=>r.b.label,rows:bs.map((b,i)=>({b,i})),cols:[{key:'p',label:st.gran==='week'?'Week (from)':'Day',val:r=>r.b.label+(r.b.partial?' *':'')},
     ...defs.map((df,k)=>({key:'k'+k,label:df.name,num:true,val:r=>vals[k][r.i],fmt:v=>v?fmt(v):'—'})),{key:'t',label:'Total',num:true,val:r=>totals[r.i]}]}),h('div',{class:'note',text:'* partial period. Counts are tool calls.'})];
   root.append(card('Agent mix over time',(st.gran==='week'?'Weekly':'Daily')+' · '+R.label+' ('+rangeText(R)+')',right,...body));
   if(st.mixView==='chart'){
@@ -531,7 +532,7 @@ function renderAgents(root){
         {key:'group',label:'Family',val:r=>r.group},
         {key:'calls',label:'Tool calls',num:true,bar:true,val:r=>r.calls},
         {key:'share',label:'Share',num:true,val:r=>r.share,fmt:v=>pct(v)},
-        {key:'first',label:'First seen',num:true,val:r=>r.first,fmt:v=>fmtDay(v)},
+        {key:'first',label:'First active',num:true,val:r=>r.first,fmt:v=>fmtDay(v)},
         {key:'last',label:'Last active',num:true,val:r=>r.last,fmt:v=>fmtDay(v)}],
       expand:r=>{
         const m=new Map();D.agentRaw.forEach(([d,c,x,u,a,n])=>{if(a===r.a&&d>=R.lo&&d<=R.hi){const k=c+'\u0001'+x+'\u0001'+u;m.set(k,(m.get(k)||0)+n);}});
@@ -543,8 +544,8 @@ function renderAgents(root){
   };
   const host2=h('div');
   root.append(card('All agent clients','Click ▸ to see the raw headers each client sends · '+R.label,
-    h('button',{class:'ghost',type:'button',onclick:()=>download('mcp_agents.csv',csvOf([{label:'Agent',val:r=>r.name},{label:'Family',val:r=>r.group},{label:'Tool calls',val:r=>r.calls},{label:'Share %',val:r=>r.share.toFixed(2)},{label:'First seen',val:r=>D.days[r.first]},{label:'Last active',val:r=>D.days[r.last]}],rows))},'Download CSV'),host2,
-    h('div',{class:'note',text:'Agents are normalised on the x-anthropic-client header first, then client name / user-agent. clientInfo.name is empty before Nov 11, so older traffic is identified by header only. Unidentified = no usable client header.'})));
+    h('button',{class:'ghost',type:'button',onclick:()=>download('mcp_agents.csv',csvOf([{label:'Agent',val:r=>r.name},{label:'Family',val:r=>r.group},{label:'Tool calls',val:r=>r.calls},{label:'Share %',val:r=>r.share.toFixed(2)},{label:'First active',val:r=>D.days[r.first]},{label:'Last active',val:r=>D.days[r.last]}],rows))},'Download CSV'),host2,
+    h('div',{class:'note',text:'Agents are normalised on the x-anthropic-client header first, then client name / user-agent. '+(D.days[0]<'2026-11-11'?'clientInfo.name is empty before Nov 11, so older traffic is identified by header only. ':'')+'Unidentified = no usable client header.'})));
   draw();
 }
 
@@ -555,17 +556,17 @@ function renderTools(root){
   const cols=[{key:'name',label:'Tool',val:r=>r.name,cell:r=>monoName(r.name)},
     {key:'calls',label:'Tool calls',num:true,bar:true,val:r=>r.calls},
     {key:'share',label:'Share',num:true,val:r=>r.share,fmt:v=>pct(v)},
-    {key:'users',label:'Users (est.)',num:true,val:r=>r.users},
-    {key:'first',label:'First seen',num:true,val:r=>r.first,fmt:v=>fmtDay(v)},
+    {key:'users',label:D.attribution?'Users':'Users (est.)',num:true,val:r=>r.users},
+    {key:'first',label:'First active',num:true,val:r=>r.first,fmt:v=>fmtDay(v)},
     {key:'last',label:'Last active',num:true,val:r=>r.last,fmt:v=>fmtDay(v)}];
   let shown=all;
   const draw=()=>{
     const q=st.q.tools.trim().toLowerCase();shown=q?all.filter(r=>r.name.toLowerCase().includes(q)):all;
-    count.textContent=shown.length+' of '+all.length+' tools';
+    count.textContent=shown.length+' of '+plural(all.length,'tool');
     host.replaceChildren(dataTable({id:r=>r.t,label:r=>r.name,rows:shown,cols,sort:st.sort.tools,open:st.open.tools,redraw:draw,
       expand:r=>{
         const us=[...(S.toolUsers.get(r.t)||[])].map(([u,b])=>({u,e:S.callers.get(u).estTool.get(r.t)||0,b})).sort((a,b)=>b.e-a.e);
-        return h('div',null,h('div',{class:'note',style:'margin:0 0 8px',text:'Top users of '+r.name+' (estimated calls, masked emails) · '+us.length+' user'+(us.length===1?'':'s')+' in range'}),
+        return h('div',null,h('div',{class:'note',style:'margin:0 0 8px',text:'Top users of '+r.name+' ('+(D.attribution?'calls':'estimated calls')+', masked emails) · '+us.length+' user'+(us.length===1?'':'s')+' in range'}),
           ranked(us.slice(0,8).map(x=>({label:D.callers[x.u][0],value:x.e})),{fmtv:v=>fmt(v)}),
           us.length>8?h('div',{class:'rk-more',text:'+ '+(us.length-8)+' more users'}):null);
       }}));
@@ -574,14 +575,14 @@ function renderTools(root){
   root.append(card('Tools',R.label+' ('+rangeText(R)+') · click ▸ to see who uses a tool',
     h('button',{class:'ghost',type:'button',onclick:()=>download('mcp_tools.csv',csvOf(cols.map(c=>({label:c.label,val:c.key==='first'||c.key==='last'?r=>D.days[c.val(r)]:c.val})),shown))},'Download CSV'),
     h('div',{class:'toolbar'},inp,h('div',{class:'sp'},count)),host,
-    h('div',{class:'note',text:'Tool calls are exact. “Users (est.)” counts distinct masked-email users whose calls were attributed to the tool.'})));
+    h('div',{class:'note',text:D.attribution?'Tool calls are the calls tied to this scope. “Users” counts the signed-in users who called the tool.':'Tool calls are exact. “Users (est.)” counts distinct masked-email users whose calls were attributed to the tool.'})));
   draw();
 }
 
 function renderUsers(root){
   const R=cur(),S=compute(R.lo,R.hi);
   const host=h('div'),count=h('span'),sumEl=h('div',{class:'note',style:'margin:0 0 10px'}),inp=h('input',{type:'search',placeholder:'Search users or user id…','aria-label':'Search users',value:st.q.users});
-  const toolbar=h('div',{class:'toolbar'},seg([['callers','Tool callers (est.)'],['auth','All authenticated']],st.usersView,k=>{st.usersView=k;render();},'User view'),
+  const toolbar=h('div',{class:'toolbar'},seg([['callers',D.attribution?'Tool callers':'Tool callers (est.)'],['auth','All signed-in']],st.usersView,k=>{st.usersView=k;render();},'User view'),
     seg([['all','All users'],['int','Internal'],['ext','External']],st.aud,k=>{st.aud=k;render();},'Audience'),inp,h('div',{class:'sp'},count));
   const audOk=int=>st.aud==='all'||(st.aud==='int'?!!int:!int);
   let shown=[],cols=[],csvName='';
@@ -593,39 +594,39 @@ function renderUsers(root){
         return{u,name:D.callers[u][0],internal:D.callers[u][1],est:o.est,backend:o.backend,tools:o.tools.size,days:o.days.size,first:callerFL.f[u],last:callerFL.l[u],top:D.tools[top],o};});
       shown=q?all.filter(r=>(r.name+' '+r.top).toLowerCase().includes(q)):all;
       const e=all.map(r=>r.est).sort((a,b)=>b-a),tot=e.reduce((a,b)=>a+b,0),k=Math.max(1,Math.floor(e.length*0.1));
-      sumEl.textContent=all.length?fmt(all.length)+' users · ~'+fmt(tot)+' attributed calls · top 10% ('+k+' users) = '+pct(e.slice(0,k).reduce((a,b)=>a+b,0)/Math.max(tot,1)*100,0)+' of calls · median '+fmt(e[Math.floor(e.length/2)]||0)+' calls/user'+(S.unattr>0.5?' · '+fmt(S.unattr)+(Math.round(S.unattr)===1?' call':' calls')+' unattributed':''):'';
+      sumEl.textContent=!all.length?'':D.attribution?plural(all.length,'user')+' · '+plural(tot,'tool call')+(all.length>=10?' · top 10% ('+k+' users) = '+pct(e.slice(0,k).reduce((a,b)=>a+b,0)/Math.max(tot,1)*100,0)+' of calls':'')+' · median '+plural(e[Math.floor(e.length/2)]||0,'call')+'/user':all.length?fmt(all.length)+' users · ~'+fmt(tot)+' attributed calls · top 10% ('+k+' users) = '+pct(e.slice(0,k).reduce((a,b)=>a+b,0)/Math.max(tot,1)*100,0)+' of calls · median '+fmt(e[Math.floor(e.length/2)]||0)+' calls/user'+(S.unattr>0.5?' · '+fmt(S.unattr)+(Math.round(S.unattr)===1?' call':' calls')+' unattributed':''):'';
       cols=[{key:'name',label:'User (masked email)',val:r=>r.name,cell:r=>h('span',null,r.name,r.internal?h('span',{class:'pill',text:'Internal'}):null)},
-        {key:'est',label:'Est. tool calls',num:true,bar:true,val:r=>r.est},
-        {key:'backend',label:'Backend calls',num:true,val:r=>r.backend},
+        {key:'est',label:D.attribution?'Tool calls':'Est. tool calls',num:true,bar:true,val:r=>r.est},
+        ...(D.attribution?[]:[{key:'backend',label:'Backend calls',num:true,val:r=>r.backend}]),
         {key:'tools',label:'Tools',num:true,val:r=>r.tools},
         {key:'days',label:'Active days',num:true,val:r=>r.days},
-        {key:'first',label:'First seen',num:true,val:r=>r.first,fmt:v=>fmtDay(v)},
+        {key:'first',label:'First active',num:true,val:r=>r.first,fmt:v=>fmtDay(v)},
         {key:'last',label:'Last active',num:true,val:r=>r.last,fmt:v=>fmtDay(v)},
         {key:'top',label:'Top tool',val:r=>r.top,cell:r=>monoName(r.top)}];
       host.replaceChildren(dataTable({id:r=>r.u,label:r=>r.name,rows:shown,cols,sort:st.sort.callers,open:st.open.callers,redraw:draw,
         expand:r=>{const ts=[...r.o.estTool].sort((a,b)=>b[1]-a[1]);
-          return h('div',null,h('div',{class:'note',style:'margin:0 0 8px',text:'Estimated calls by tool · '+ts.length+' tool'+(ts.length===1?'':'s')}),
+          return h('div',null,h('div',{class:'note',style:'margin:0 0 8px',text:(D.attribution?'Calls by tool · ':'Estimated calls by tool · ')+ts.length+' tool'+(ts.length===1?'':'s')}),
             ranked(ts.slice(0,10).map(([t,v])=>({label:D.tools[t],value:v})),{}),ts.length>10?h('div',{class:'rk-more',text:'+ '+(ts.length-10)+' more tools'}):null);}}));
     }else{
       csvName='mcp_authenticated_users.csv';
       const all=[...S.authU].filter(([u])=>audOk(D.auth[u][2])).map(([u,o])=>({u,id:D.auth[u][0],name:D.auth[u][1],internal:D.auth[u][2],reqs:o.reqs,days:o.days.size,first:authFL.f[u],last:authFL.l[u]}));
       shown=q?all.filter(r=>(r.name+' '+r.id).toLowerCase().includes(q)):all;
       const ni=all.filter(r=>r.internal).length;
-      sumEl.textContent=fmt(all.length)+' authenticated users ('+ni+' internal · '+(all.length-ni)+' external). Counts anyone who authenticated, including people who connected without calling a tool.';
+      sumEl.textContent=plural(all.length,'signed-in user')+' ('+ni+' internal · '+(all.length-ni)+' external). Counts anyone who signed in, including people who connected without calling a tool.';
       cols=[{key:'id',label:'User id',num:true,val:r=>r.id,fmt:v=>String(v)},
         {key:'name',label:'User (masked email)',val:r=>r.name,cell:r=>h('span',null,r.name,r.internal?h('span',{class:'pill',text:'Internal'}):null)},
-        {key:'reqs',label:'Authenticated requests',num:true,bar:true,val:r=>r.reqs},
+        {key:'reqs',label:'Sign-ins',num:true,bar:true,val:r=>r.reqs},
         {key:'days',label:'Active days',num:true,val:r=>r.days},
-        {key:'first',label:'First seen',num:true,val:r=>r.first,fmt:v=>fmtDay(v)},
+        {key:'first',label:'First active',num:true,val:r=>r.first,fmt:v=>fmtDay(v)},
         {key:'last',label:'Last active',num:true,val:r=>r.last,fmt:v=>fmtDay(v)}];
       host.replaceChildren(dataTable({id:r=>r.u,label:r=>r.name,rows:shown,cols,sort:st.sort.auth,open:st.open.auth,redraw:draw}));
     }
-    count.textContent=shown.length+' rows';
+    count.textContent=plural(shown.length,'row');
   };
   inp.addEventListener('input',()=>{st.q.users=inp.value;draw();});
   const dl=h('button',{class:'ghost',type:'button',onclick:()=>download(csvName,csvOf(cols.map(c=>({label:c.label,val:c.key==='first'||c.key==='last'?r=>D.days[c.val(r)]:c.val})),shown))},'Download CSV');
   root.append(card('Users',R.label+' ('+rangeText(R)+')',dl,toolbar,sumEl,host,
-    h('div',{class:'note',text:D.attribution?'Filtered report: tool callers are the signed-in users of this scope (masked email · user id); their tool calls are counted, not estimated, from the calls tied to their sign-in. “Internal” = a Birdeye domain.':'Emails are masked at ingestion, so users are keyed by masked email (tool callers) or numeric user id (authenticated). The two views cannot be joined row-by-row. Per-user tool calls are estimates: each tool’s exact call total is split across users in proportion to their backend calls for that tool. “Internal” = a Birdeye domain.'})));
+    h('div',{class:'note',text:D.attribution?'Filtered report: tool callers are the signed-in users of this scope (masked email · user id); each user’s tool calls are counted exactly from the calls tied to their sign-in. “Internal” = a Birdeye domain.':'Emails are masked at ingestion, so users are keyed by masked email (tool callers) or numeric user id (authenticated). The two views cannot be joined row-by-row. Per-user tool calls are estimates: each tool’s exact call total is split across users in proportion to their backend calls for that tool. “Internal” = a Birdeye domain.'})));
   draw();
 }
 
@@ -634,15 +635,17 @@ const acctLabel=a=>String(D.acct[a][0])+(D.acct[a][1]?' · '+D.acct[a][1]:'');
 function renderAccounts(root){
   const R=cur(),S=compute(R.lo,R.hi);
   const host=h('div'),count=h('span'),inp=h('input',{type:'search',placeholder:'Search business id, name, user…','aria-label':'Search accounts',value:st.q.accts});
+  const ac=new Map(),auc=new Map();acctCallsDay.forEach(([d,a,u,c])=>{if(d>=R.lo&&d<=R.hi){ac.set(a,(ac.get(a)||0)+c);auc.set(a+'|'+u,(auc.get(a+'|'+u)||0)+c);}});
   const all=[...S.acct].map(([a,o])=>{let tu=-1,tv=-1;o.users.forEach((v,u)=>{if(v>tv){tv=v;tu=u;}});
-    return{a,id:D.acct[a][0],name:D.acct[a][1],bns:o.bns.size,users:o.users.size,reqs:o.reqs,days:o.days.size,first:acctFL.f[a],last:acctFL.l[a],top:tu>=0?D.auth[tu][1]:'',o};});
+    return{a,id:D.acct[a][0],name:D.acct[a][1],bns:o.bns.size,users:o.users.size,reqs:o.reqs,calls:ac.get(a)||0,days:o.days.size,first:acctFL.f[a],last:acctFL.l[a],top:tu>=0?D.auth[tu][1]:'',o};});
   const cols=[{key:'id',label:'Business id (account)',num:true,val:r=>r.id,fmt:v=>String(v)},
     ...(NAMED?[{key:'name',label:'Business name',val:r=>r.name||'—'}]:[]),
     {key:'bns',label:'Business numbers',num:true,val:r=>r.bns},
     {key:'users',label:'Users',num:true,val:r=>r.users},
-    {key:'reqs',label:'Authenticated requests',num:true,bar:true,val:r=>r.reqs},
+    ...(D.attribution?[{key:'calls',label:'Tool calls',num:true,bar:true,val:r=>r.calls}]:[]),
+    {key:'reqs',label:'Sign-ins',num:true,bar:!D.attribution,val:r=>r.reqs},
     {key:'days',label:'Active days',num:true,val:r=>r.days},
-    {key:'first',label:'First seen',num:true,val:r=>r.first,fmt:v=>fmtDay(v)},
+    {key:'first',label:'First active',num:true,val:r=>r.first,fmt:v=>fmtDay(v)},
     {key:'last',label:'Last active',num:true,val:r=>r.last,fmt:v=>fmtDay(v)},
     {key:'top',label:'Most active user',val:r=>r.top}];
   let shown=all;
@@ -650,31 +653,31 @@ function renderAccounts(root){
   const draw=()=>{
     const q=st.q.accts.trim().toLowerCase();
     shown=q?all.filter(r=>(r.id+' '+r.name+' '+[...r.o.users.keys()].map(u=>D.auth[u][0]+' '+D.auth[u][1]).join(' ')).toLowerCase().includes(q)):all;
-    count.textContent=shown.length+' of '+all.length+' accounts';
+    count.textContent=shown.length+' of '+plural(all.length,'account');
     const multi=all.filter(r=>r.users>1).length;
-    sumEl.textContent=fmt(all.length)+' accounts · '+fmt(S.bnSeen.size)+' business numbers · '+fmt(S.authU.size)+' users · '+fmt(all.reduce((s,r)=>s+r.reqs,0))+' authenticated requests · '+multi+' account'+(multi===1?'':'s')+' with more than one user';
+    sumEl.textContent=plural(all.length,'account')+' · '+plural(S.bnSeen.size,'business number')+' · '+plural(S.authU.size,'user')+' · '+(D.attribution?plural(all.reduce((s,r)=>s+r.calls,0),'tool call')+' · ':'')+plural(all.reduce((s,r)=>s+r.reqs,0),'sign-in')+' · '+multi+' account'+(multi===1?'':'s')+' with more than one user';
     host.replaceChildren(dataTable({id:r=>r.a,label:r=>'account '+r.id,rows:shown,cols,sort:st.sort.accts,open:st.open.accts,redraw:draw,
       expand:r=>{
         const us=[...r.o.users].sort((x,y)=>y[1]-x[1]);
         const bs=[...r.o.bns].sort((x,y)=>y[1]-x[1]);
         return h('div',null,
           h('div',{class:'note',style:'margin:0 0 6px',text:'Users in account '+r.id+' · '+us.length}),
-          h('table',{class:'mini'},h('thead',null,h('tr',null,['User id','User (masked email)','Requests','Share of account'].map(t=>h('th',{text:t})))),
-            h('tbody',null,us.map(([u,v])=>h('tr',null,h('td',{class:'num',text:String(D.auth[u][0])}),h('td',null,D.auth[u][1],D.auth[u][2]?h('span',{class:'pill',text:'Internal'}):null),h('td',{class:'num',text:fmt(v)}),h('td',{class:'num',text:pct(v/r.reqs*100)}))))),
+          h('table',{class:'mini'},h('thead',null,h('tr',null,['User id','User (masked email)',...(D.attribution?['Tool calls']:[]),'Sign-ins','Share of sign-ins'].map(t=>h('th',{text:t})))),
+            h('tbody',null,us.map(([u,v])=>h('tr',null,h('td',{class:'num',text:String(D.auth[u][0])}),h('td',null,D.auth[u][1],D.auth[u][2]?h('span',{class:'pill',text:'Internal'}):null),D.attribution?h('td',{class:'num',text:fmt(auc.get(r.a+'|'+u)||0)}):null,h('td',{class:'num',text:fmt(v)}),h('td',{class:'num',text:pct(v/r.reqs*100)}))))),
           bs.length?h('div',{class:'note',style:'margin:12px 0 6px',text:'Business numbers (locations) · '+bs.length}):null,
-          bs.length?h('table',{class:'mini'},h('thead',null,h('tr',null,['Business number','Requests'].map(t=>h('th',{text:t})))),
+          bs.length?h('table',{class:'mini'},h('thead',null,h('tr',null,['Business number','Sign-ins'].map(t=>h('th',{text:t})))),
             h('tbody',null,bs.map(([b,v])=>h('tr',null,h('td',{class:'mono',text:String(D.bns[b][0])}),h('td',{class:'num',text:fmt(v)}))))):null);
       }}));
   };
   inp.addEventListener('input',()=>{st.q.accts=inp.value;draw();});
-  const pairCsv=()=>{const rows=[];shown.forEach(r=>r.o.users.forEach((v,u)=>rows.push({id:r.id,name:r.name,uid:D.auth[u][0],em:D.auth[u][1],v,share:v/r.reqs*100})));
-    download('mcp_account_users.csv',csvOf([{label:'Business id',val:x=>x.id},...(NAMED?[{label:'Business name',val:x=>x.name}]:[]),{label:'User id',val:x=>x.uid},{label:'User (masked email)',val:x=>x.em},{label:'Authenticated requests',val:x=>x.v},{label:'Share of account %',val:x=>x.share.toFixed(1)}],rows));};
+  const pairCsv=()=>{const rows=[];shown.forEach(r=>r.o.users.forEach((v,u)=>rows.push({a:r.a,u,id:r.id,name:r.name,uid:D.auth[u][0],em:D.auth[u][1],v,share:v/r.reqs*100})));
+    download('mcp_account_users.csv',csvOf([{label:'Business id',val:x=>x.id},...(NAMED?[{label:'Business name',val:x=>x.name}]:[]),{label:'User id',val:x=>x.uid},{label:'User (masked email)',val:x=>x.em},...(D.attribution?[{label:'Tool calls',val:x=>auc.get(x.a+'|'+x.u)||0}]:[]),{label:'Sign-ins',val:x=>x.v},{label:'Share of account sign-ins %',val:x=>x.share.toFixed(1)}],rows));};
   root.append(card('Accounts',R.label+' ('+rangeText(R)+') · click ▸ to see an account’s users and business numbers',
     h('div',{style:'display:flex;gap:8px'},
       h('button',{class:'ghost',type:'button',onclick:()=>download('mcp_accounts.csv',csvOf(cols.map(c=>({label:c.label,val:c.key==='first'||c.key==='last'?r=>D.days[c.val(r)]:c.val})),shown))},'Download CSV'),
       h('button',{class:'ghost',type:'button',onclick:pairCsv},'Account × user CSV')),
     h('div',{class:'toolbar'},inp,h('div',{class:'sp'},count)),sumEl,host,
-    h('div',{class:'note',text:'Account = business id (the short routing id on the auth log line). Business number = a location under the account, logged from Sep 25, 2026. Frequency = authenticated requests (“Token validated” log lines) and active days — not tool calls, because the tool-call log carries no account or user id.'+(NAMED?'':' Business names are not in the logs, so the column is hidden.')})));
+    h('div',{class:'note',text:'Account = business id (the short routing id on the auth log line). Business number = a location under the account'+(D.days[0]<'2026-09-25'?', logged from Sep 25, 2026':'')+'. '+(D.attribution?'Tool calls = calls tied to the account through its sign-ins (see Method). Sign-ins = “Token validated” log lines, including connects that made no tool call.':'Frequency = sign-ins (“Token validated” log lines) and active days — not tool calls: in an unfiltered report tool calls are not split by account.')+(NAMED?'':' Business names are not in the logs, so the column is hidden.')})));
   draw();
 }
 
@@ -682,15 +685,15 @@ function renderMethod(root){
   const li=t=>h('li',{text:t});
   root.append(h('section',{class:'card method'},h('h2',{text:'Source, window and definitions'}),
     h('h3',{text:'Source'}),h('p',{text:'Coralogix account cx498 · application report-pulse-service-python (ReportPulse MCP, prod-workload). One log line per tools/call request.'}),
-    h('h3',{text:'Window'}),h('p',{text:'Queried '+D.days[0]+' → '+D.days[ND-1]+' (UTC days, inclusive) in 7-day chunks (TIER_ARCHIVE), generated '+D.generated+'. Every chunk was checked against an independent control count before this report was built.'+(D.partialLast?' The last day is partial.':'')}),
+    h('h3',{text:'Window'}),h('p',{text:'Queried '+D.days[0]+' → '+D.days[ND-1]+' (UTC days, inclusive) in 7-day chunks'+(D.attribution?', plus the raw tool-call and sign-in lines one day at a time,':'')+' (TIER_ARCHIVE), generated '+D.generated+'. Every chunk was checked against an independent control count before this report was built.'+(D.partialLast?' The last day is partial.':'')}),
     h('h3',{text:'Scope'}),h('p',{text:D.scopeText+'.'}),
     h('h3',{text:'What is exact, and what is estimated'}),
     h('ul',null,...(D.attribution?[li('Filtered report: the tool-call log line has no account or user id, so each tool call was tied to its “Token validated” sign-in line (same pod, same moment — the sign-in is logged as the request starts, the tool call when it ends, with its response time), or — when the token was reused without a new sign-in line — to the other calls of the same agent session. Every tool-call view shows only calls tied to this scope: '+fmt(D.attribution.inScope)+' ('+fmt(D.attribution.direct)+' by sign-in, '+fmt(D.attribution.session)+' by session). Across all accounts, '+fmt(D.attribution.all-D.attribution.tied)+' of '+fmt(D.attribution.all)+' calls in the window could not be tied to anyone and are in no filtered report.')]:[]),li((D.attribution?'Exact counts of the tied calls':'Exact')+': tool calls (totals, trend, per tool, per agent) — counts of request log lines; all four views reconcile to the same total.'),
-      li('Authenticated users: distinct numeric user id from “Token validated” log lines. Includes anyone who authenticated, with or without a tool call.'),
+      li('Signed-in users and sign-ins: distinct numeric user id / count of “Token validated” log lines. Includes anyone who signed in, with or without a tool call.'),
       D.attribution?li('Per-user tool calls: counted from the tied calls (not estimated) in a filtered report.'):li('Estimated: per-user tool calls and “users who called a tool”. The request log has no user id, so backend calls tagged with tool-name + user-email are used to split each tool’s exact total across users. Raw backend calls are '+D.backendRatio+'× the exact total.'),
-      li('Agents: normalised on the x-anthropic-client header, then client name / user-agent. Session ids are only reported from '+fmtDay(firstSess)+', so session counts cover that period only.')),
+      li('Agents: normalised on the x-anthropic-client header, then client name / user-agent. '+(!SESS_OK?'Agent session ids are not logged in this window.':firstSess>0?'Session ids are only logged from '+fmtDay(firstSess)+', so session counts cover that period only.':'Session counts are distinct agent session ids.'))),
     h('h3',{text:'Caveats'}),
-    h('ul',null,li('Emails are masked at ingestion; similar masked emails can merge, so “users who called a tool” is a lower bound.'),
+    h('ul',null,D.attribution?li('Emails are masked at ingestion; users are identified by numeric user id, so masked emails that look alike are not merged.'):li('Emails are masked at ingestion; similar masked emails can merge, so “users who called a tool” is a lower bound.'),
       li('Not covered: the EU MCP (Birdeye_EU_MCP) is not in this Coralogix account or key. Other Birdeye MCP servers, if any, are not included.'),
       li('Accounts: business id from the “Token validated” line, logged from Sep 9, 2026; business numbers from Sep 25, 2026. Business names are shown only if they appear in the logs.')),
     h('p',{class:'warn',text:'Security note: the MCP request log writes the full authorization header, so bearer tokens are stored in Coralogix. They were not read or extracted for this report. Recommend raising with the ReportPulse owners.'}),
@@ -715,7 +718,7 @@ function render(){
     const R=cur();
     F.append(h('div',{class:'grp'},h('span',{class:'lbl',text:'Time frame'}),h('b',{text:D.windowLabel})));
     if(st.tab==='overview'||st.tab==='agents')F.append(h('div',{class:'grp'},h('span',{class:'lbl',text:'Granularity'}),seg([['week','Weekly'],['day','Daily']],st.gran,k=>{st.gran=k;render();},'Granularity')));
-    F.append(h('div',{class:'span',text:rangeText(R)+' · '+R.n+' days'}));
+    F.append(h('div',{class:'span',text:rangeText(R)+' · '+plural(R.n,'day')}));
   }
   const root=h('div');
   if(D.scoped||D.notes.length)root.append(h('div',{class:'scope'},D.scoped?h('div',null,h('b',{text:'Scope: '}),D.scopeText+'. ',h('span',{text:'Everything in this report — accounts, users, tool calls, tools, AI agents and sessions — is limited to this scope.'})):null,...D.notes.map(n=>h('div',{text:n}))));
