@@ -232,7 +232,7 @@ const st={tab:'overview',range:'all',gran:'week',trendView:'chart',mixView:'char
   q:{tools:'',users:''},open:{tools:new Set(),callers:new Set(),auth:new Set(),agents:new Set()},
   sort:{tools:{key:'calls',dir:-1},callers:{key:'est',dir:-1},auth:{key:'reqs',dir:-1},agents:{key:'calls',dir:-1},accts:{key:'reqs',dir:-1}}};
 st.q.accts='';st.open.accts=new Set();
-const RANGES=[['all',D.windowLabel,ND],...[['30','Last 30 days',30],['14','Last 14 days',14],['7','Last 7 days',7]].filter(r=>r[2]<ND)];
+const RANGES=[['all',D.windowLabel,ND]];   // a generated report covers exactly the window that was requested
 function cur(){const r=RANGES.find(x=>x[0]===st.range),n=Math.min(r[2],ND);return{lo:ND-n,hi:ND-1,n,label:r[1]};}
 const rangeText=({lo,hi})=>fmtDay(lo)+' – '+fmtDay(hi)+', '+new Date(dayDate(hi)).getUTCFullYear();
 
@@ -712,7 +712,7 @@ function render(){
   const F=$('#filters');F.replaceChildren();
   if(st.tab!=='method'){
     const R=cur();
-    F.append(h('div',{class:'grp'},h('span',{class:'lbl',text:'Date range'}),seg(RANGES.map(r=>[r[0],r[1]]),st.range,k=>{st.range=k;render();},'Date range')));
+    F.append(h('div',{class:'grp'},h('span',{class:'lbl',text:'Time frame'}),h('b',{text:D.windowLabel})));
     if(st.tab==='overview'||st.tab==='agents')F.append(h('div',{class:'grp'},h('span',{class:'lbl',text:'Granularity'}),seg([['week','Weekly'],['day','Daily']],st.gran,k=>{st.gran=k;render();},'Granularity')));
     F.append(h('div',{class:'span',text:rangeText(R)+' · '+R.n+' days'}));
   }
