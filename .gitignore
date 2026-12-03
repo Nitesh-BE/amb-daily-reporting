@@ -20,3 +20,7 @@ launcher.c
 # misc
 .DS_Store
 .claude/
+
+# MCP usage report: the dashboard template is source, not report output
+!mcp/dashboard_template.html
+.mcp_usage_cache/

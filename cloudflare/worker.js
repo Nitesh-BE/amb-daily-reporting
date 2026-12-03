@@ -28,6 +28,10 @@ export default {
     if (request.method === "POST" && new URL(request.url).pathname === "/slack/command") {
       return handleSlackCommand(request, env, ctx);
     }
+    // 0b) Slack interactivity: the MCP report button + form (Block Kit modal)
+    if (request.method === "POST" && new URL(request.url).pathname === "/slack/interact") {
+      return handleSlackInteract(request, env, ctx);
+    }
     // 1) RingCentral webhook validation handshake
     const vt = request.headers.get("Validation-Token");
     if (vt) return new Response("", { status: 200, headers: { "Validation-Token": vt } });
@@ -391,6 +395,7 @@ async function handleSlackCommand(request, env, ctx) {
   const body = await request.text();
   if (!(await verifySlack(env, request, body))) return new Response("bad signature", { status: 401 });
   const form = new URLSearchParams(body);
+  if (form.get("command") === "/mcp") return handleMcpCommand(form, env);
   const channel = form.get("channel_id") || "";
   const cmd = parseCommand(`/gr ${form.get("text") || ""}`);
   const reply = (text, inChannel = true) => new Response(
@@ -410,4 +415,149 @@ async function handleSlackCommand(request, env, ctx) {
   ctx.waitUntil(dispatch(env, cmd.lookbackH, "/gr (Slack)", channel));
   const win = cmd.lookbackH === 24 ? "" : ` (last ${cmd.lookbackH}h)`;
   return reply(`👀 Got it — generating your report${win} now, it'll be here in a few minutes…`);
+}
+
+
+// ── ReportPulse MCP usage report: button → form → GitHub workflow ───────────
+// Everything here is locked to MCP_CHANNEL (#amb-daily-report). The Ambassador
+// /gr command and the 10:00 IST daily above are untouched.
+const MCP_FIRST_DAY = "2026-08-01";               // the MCP service logs nothing earlier
+const MCP_PRESETS = [
+  ["yesterday", "Yesterday"], ["last7", "Last 7 days"], ["last30", "Last 30 days"],
+  ["mtd", "Month to date"], ["launch", "Since launch"], ["custom", "Custom dates"],
+];
+const mcpChannel = env => env.MCP_CHANNEL || "C0C6XSPQP8W";
+const slackJson = obj => new Response(JSON.stringify(obj), { headers: { "Content-Type": "application/json" } });
+
+function mcpModal(channel) {
+  const opt = ([v, t]) => ({ text: { type: "plain_text", text: t }, value: v });
+  const ids = (block, label, ph) => ({
+    type: "input", block_id: block, optional: true, label: { type: "plain_text", text: label },
+    element: { type: "plain_text_input", action_id: "v", placeholder: { type: "plain_text", text: ph } },
+  });
+  return {
+    type: "modal", callback_id: "mcp_form", private_metadata: JSON.stringify({ channel }),
+    title: { type: "plain_text", text: "MCP usage report" },
+    submit: { type: "plain_text", text: "Generate" }, close: { type: "plain_text", text: "Cancel" },
+    blocks: [
+      { type: "section", text: { type: "mrkdwn", text: "ReportPulse MCP usage by account and user, in the dashboard format. Leave a field blank for *all*." } },
+      { type: "input", block_id: "tf", label: { type: "plain_text", text: "Time frame" },
+        element: { type: "static_select", action_id: "v", options: MCP_PRESETS.map(opt), initial_option: opt(MCP_PRESETS[1]) } },
+      { type: "input", block_id: "from", optional: true, label: { type: "plain_text", text: "From (Custom dates only)" },
+        element: { type: "datepicker", action_id: "v" } },
+      { type: "input", block_id: "to", optional: true, label: { type: "plain_text", text: "To (Custom dates only)" },
+        element: { type: "datepicker", action_id: "v" } },
+      ids("biz", "Accounts (business ids)", "Blank = all accounts · e.g. 950782, 261968"),
+      ids("users", "Users (user ids)", "Blank = all users · e.g. 163662, 1038201"),
+      { type: "input", block_id: "opts", optional: true, label: { type: "plain_text", text: "Slack message" },
+        element: { type: "checkboxes", action_id: "v", options: [
+          { text: { type: "plain_text", text: "List the top 5 users (masked emails) in the message" }, value: "top_users" }] } },
+      { type: "context", elements: [{ type: "mrkdwn", text: "Posts in <#" + channel + "> in a few minutes (Since launch can take up to ~30 min the first time). Internal use only — masked emails and business ids identify customers." }] },
+    ],
+  };
+}
+
+async function openMcpModal(env, triggerId, channel) {
+  await slackApi(env, "views.open", { trigger_id: triggerId, view: mcpModal(channel) });
+}
+
+// /mcp → open the form (only inside the MCP channel)
+async function handleMcpCommand(form, env) {
+  const channel = form.get("channel_id") || "";
+  if (channel !== mcpChannel(env)) {
+    return slackJson({ response_type: "ephemeral", text: "MCP usage reports can only be requested in <#" + mcpChannel(env) + ">." });
+  }
+  try { await openMcpModal(env, form.get("trigger_id"), channel); }
+  catch (e) { return slackJson({ response_type: "ephemeral", text: "Couldn't open the form: " + e.message }); }
+  return new Response("", { status: 200 });
+}
+
+// Button clicks and form submissions (Slack posts form-encoded `payload=<json>`)
+async function handleSlackInteract(request, env, ctx) {
+  const body = await request.text();
+  if (!(await verifySlack(env, request, body))) return new Response("bad signature", { status: 401 });
+  let p; try { p = JSON.parse(new URLSearchParams(body).get("payload") || "{}"); } catch { return new Response("bad payload", { status: 400 }); }
+
+  if (p.type === "block_actions") {
+    const act = (p.actions || [])[0] || {};
+    const channel = (p.channel || {}).id || (p.container || {}).channel_id || "";
+    if (act.action_id === "mcp_open" && channel === mcpChannel(env)) {
+      try { await openMcpModal(env, p.trigger_id, channel); } catch {}
+    }
+    return new Response("", { status: 200 });
+  }
+
+  if (p.type === "view_submission" && (p.view || {}).callback_id === "mcp_form") {
+    const v = (p.view.state || {}).values || {};
+    const get = b => ((v[b] || {}).v) || {};
+    let meta = {}; try { meta = JSON.parse(p.view.private_metadata || "{}"); } catch {}
+    const channel = meta.channel === mcpChannel(env) ? meta.channel : mcpChannel(env);
+    const preset = (get("tf").selected_option || {}).value || "last7";
+    const win = mcpWindow(preset, get("from").selected_date, get("to").selected_date);
+    const errors = {};
+    if (win.error) errors[win.block] = win.error;
+    const biz = cleanIds(get("biz").value), users = cleanIds(get("users").value);
+    if (biz.error) errors.biz = biz.error;
+    if (users.error) errors.users = users.error;
+    if (Object.keys(errors).length) return slackJson({ response_action: "errors", errors });
+
+    const topUsers = (get("opts").selected_options || []).some(o => o.value === "top_users") ? "5" : "0";
+    const user = (p.user || {}).id || "";
+    const scope = (biz.ids ? (biz.ids.split(",").length === 1 ? "account " : "accounts ") + biz.ids.replace(/,/g, ", ") : "all accounts") +
+      " · " + (users.ids ? (users.ids.split(",").length === 1 ? "user " : "users ") + users.ids.replace(/,/g, ", ") : "all users");
+    const range = win.start === win.end ? win.start : `${win.start} → ${win.end}`;
+    ctx.waitUntil((async () => {
+      const ok = await dispatchMcp(env, { start: win.start, end: win.end, label: win.label, biz: biz.ids, users: users.ids,
+        top_users: topUsers, requester: user, channel });
+      await postToTeam(env, channel, ok
+        ? `⏳ <@${user}> requested an *MCP usage report* — ${win.label} (${range}, UTC) · ${scope}. It'll appear here in a few minutes…`
+        : `❌ <@${user}> couldn't start the MCP usage report (GitHub dispatch failed). Please try again.`);
+    })());
+    return new Response("", { status: 200 });          // closes the form
+  }
+  return new Response("", { status: 200 });
+}
+
+// Time frame → UTC dates. Complete days for the rolling windows; "to date" windows include today (partial).
+function mcpWindow(preset, from, to) {
+  const iso = d => d.toISOString().slice(0, 10);
+  const now = new Date(), today = iso(now);
+  const daysAgo = n => iso(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - n)));
+  const label = (MCP_PRESETS.find(x => x[0] === preset) || [0, "Custom dates"])[1];
+  if (preset === "yesterday") return { start: daysAgo(1), end: daysAgo(1), label };
+  if (preset === "last7") return { start: daysAgo(7), end: daysAgo(1), label };
+  if (preset === "last30") return { start: daysAgo(30), end: daysAgo(1), label };
+  if (preset === "mtd") return { start: today.slice(0, 8) + "01", end: today, label };
+  if (preset === "launch") return { start: MCP_FIRST_DAY, end: today, label };
+  if (!from) return { error: "Pick a start date (or choose a preset time frame).", block: "from" };
+  if (!to) return { error: "Pick an end date.", block: "to" };
+  if (to < from) return { error: "The end date is before the start date.", block: "to" };
+  if (to > today) return { error: "The end date can't be in the future.", block: "to" };
+  if (to < MCP_FIRST_DAY) return { error: "The MCP has no logs before " + MCP_FIRST_DAY + ".", block: "to" };
+  return { start: from < MCP_FIRST_DAY ? MCP_FIRST_DAY : from, end: to, label: "Custom dates" };
+}
+
+// "950782, 261968" → "950782,261968"; blank or "all" → "" (= all)
+function cleanIds(text) {
+  const t = (text || "").trim();
+  if (!t || t.toLowerCase() === "all") return { ids: "" };
+  const parts = t.split(/[\s,;]+/).filter(Boolean);
+  const bad = parts.find(x => !/^\d{1,20}$/.test(x));
+  if (bad) return { error: `"${bad.slice(0, 30)}" isn't a numeric id. Use numbers separated by commas, or leave blank for all.` };
+  if (parts.length > 200) return { error: "Too many ids (max 200). Leave blank for all." };
+  return { ids: [...new Set(parts)].join(",") };
+}
+
+async function dispatchMcp(env, inputs) {
+  if (!env.GITHUB_TOKEN) return false;
+  const repo = env.GITHUB_REPO || "Nitesh-BE/amb-daily-reporting";
+  const resp = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/mcp-report.yml/dispatches`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "amb-bot-worker", "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ ref: "main", inputs }),
+  });
+  return resp.ok;
 }

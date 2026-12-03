@@ -17,6 +17,7 @@ API = "https://slack.com/api"
 def to_mrkdwn(text):
     """RC markdown -> Slack mrkdwn: escape &,<,> and turn **bold** into *bold*."""
     text = (text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    text = re.sub(r"&lt;@([UW][A-Z0-9]+)&gt;", r"<@\1>", text)     # keep user mentions
     return re.sub(r"\*\*(.+?)\*\*", r"*\1*", text)
 
 

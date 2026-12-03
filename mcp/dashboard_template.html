@@ -1,0 +1,739 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root{
+  color-scheme:light;
+  --page:#f9f9f9; --surface:#ffffff; --ink:#191919; --ink2:#666666; --grid:#e7e7e7; --axis:#c2c2c2;
+  --border:rgba(11,11,11,.10); --wash:rgba(11,11,11,.045); --ring:#ffffff;
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac; --s6:#008a17; --muted:#8c8c8c;
+  --up:#006c10;
+}
+@media (prefers-color-scheme:dark){
+  :root:where(:not([data-theme="light"])){
+    color-scheme:dark;
+    --page:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --grid:#303030; --axis:#474747;
+    --border:rgba(255,255,255,.10); --wash:rgba(255,255,255,.06); --ring:#191919;
+    --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23; --muted:#8c8c8c;
+    --up:#53c556;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --page:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --grid:#303030; --axis:#474747;
+  --border:rgba(255,255,255,.10); --wash:rgba(255,255,255,.06); --ring:#191919;
+  --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23; --muted:#8c8c8c;
+  --up:#53c556;
+}
+*{box-sizing:border-box}
+html{background:var(--page)}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--page)}
+.wrap{max-width:1280px;margin:0 auto;padding:20px 20px 48px}
+header.top{display:flex;gap:16px;align-items:flex-start;justify-content:space-between;margin-bottom:14px}
+h1{font-size:20px;line-height:1.25;margin:0;font-weight:650}
+.sub{margin:4px 0 0;color:var(--ink2);font-size:12.5px}
+button{font:inherit;color:inherit}
+.ghost{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px 10px;cursor:pointer;font-size:12.5px;color:var(--ink2)}
+.ghost:hover{background:var(--wash);color:var(--ink)}
+:focus-visible{outline:2px solid var(--s1);outline-offset:2px;border-radius:4px}
+nav.tabs{display:flex;gap:2px;border-bottom:1px solid var(--grid);margin-bottom:12px;overflow-x:auto}
+nav.tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:9px 14px;cursor:pointer;color:var(--ink2);font-weight:550;white-space:nowrap;margin-bottom:-1px}
+nav.tabs button:hover{color:var(--ink);background:var(--wash)}
+nav.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--s1)}
+.filters{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-bottom:14px}
+.filters .grp{display:flex;align-items:center;gap:8px}
+.filters .lbl{color:var(--ink2);font-size:12px}
+.filters .span{margin-left:auto;color:var(--ink2);font-size:12px}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--surface)}
+.seg button{background:none;border:0;padding:5px 11px;cursor:pointer;font-size:12.5px;color:var(--ink2);border-right:1px solid var(--border)}
+.seg button:last-child{border-right:0}
+.seg button:hover{background:var(--wash);color:var(--ink)}
+.seg button[aria-pressed="true"]{background:var(--wash);color:var(--ink);font-weight:650;box-shadow:inset 0 -2px 0 var(--s1)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px 18px;margin-bottom:14px;min-width:0}
+.card h2{font-size:14px;margin:0;font-weight:650}
+.card .hd{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap}
+.card .hd .s{color:var(--ink2);font-size:12px;margin-top:2px}
+.card .hd .r{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px}
+.grid2 .card{margin-bottom:0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:14px}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;min-width:0}
+.t-label{color:var(--ink2);font-size:12px}
+.t-value{font-size:30px;line-height:1.15;font-weight:650;margin:4px 0 2px;letter-spacing:-.01em}
+.t-sub{color:var(--ink2);font-size:12px}
+.t-delta{font-size:12px;margin-top:3px;color:var(--ink2)}
+.t-delta.up{color:var(--up)}
+.t-delta .ic{margin-right:4px;font-size:10px}
+.hl-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:0 0 14px}
+.hl-item{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px;font-size:13px}
+.hl-item b{font-weight:650}
+.hl-item .k{display:block;color:var(--ink2);font-size:11.5px;margin-bottom:3px;text-transform:uppercase;letter-spacing:.04em}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 6px;font-size:12px;color:var(--ink2)}
+.legend .it{display:inline-flex;align-items:center;gap:6px}
+.legend .sw{width:10px;height:10px;border-radius:2px;display:inline-block}
+.legend .ln{width:14px;height:2px;border-radius:2px;display:inline-block}
+.note{color:var(--ink2);font-size:12px;margin:6px 0 0}
+svg text{font-family:inherit}
+svg .tick{fill:var(--ink2);font-size:11px;font-variant-numeric:tabular-nums}
+svg .xl{fill:var(--ink2);font-size:11px}
+svg .grid{stroke:var(--grid);stroke-width:1}
+svg .axis{stroke:var(--axis);stroke-width:1}
+svg .dl{fill:var(--ink);font-size:11.5px;font-weight:600}
+svg .dlab{fill:var(--ink2);font-size:11.5px}
+svg .bandbg{fill:transparent}
+svg .col.hl .bandbg{fill:var(--wash)}
+svg .col.hl .seg{filter:brightness(1.1)}
+svg .col.partial .seg{opacity:.5}
+svg .hit{fill:transparent;outline:none}
+svg .hit:focus-visible{stroke:var(--s1);stroke-width:2}
+svg .xhair{stroke:var(--axis);stroke-width:1}
+svg .ln2{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+svg .dot{stroke:var(--ring);stroke-width:2}
+.chartbox{width:100%;min-width:0}
+.ranked{display:flex;flex-direction:column;gap:7px}
+.rk-row{display:grid;grid-template-columns:minmax(110px,250px) 1fr;gap:10px;align-items:center;font-size:12.5px}
+.rk-label{display:flex;align-items:center;gap:7px;min-width:0}
+.rk-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.rk-label i{width:8px;height:8px;border-radius:2px;flex:none;display:inline-block}
+.rk-bar{display:flex;align-items:center;gap:8px;min-width:0}
+.rk-fill{height:12px;border-radius:0 4px 4px 0;background:var(--s1);flex:none;min-width:2px}
+.rk-val{font-variant-numeric:tabular-nums;color:var(--ink);font-weight:600;white-space:nowrap}
+.rk-more{color:var(--ink2);font-size:12px;margin-top:2px}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-bottom:10px}
+.toolbar .sp{margin-left:auto;display:flex;gap:10px;align-items:center;color:var(--ink2);font-size:12px}
+input[type=search]{font:inherit;font-size:13px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--ink);min-width:220px}
+input[type=search]::placeholder{color:var(--ink2)}
+.tbl-wrap{overflow:auto;max-height:68vh;border:1px solid var(--border);border-radius:10px}
+table.tbl{border-collapse:separate;border-spacing:0;width:100%;font-size:13px}
+.tbl th{position:sticky;top:0;background:var(--surface);text-align:left;font-weight:600;font-size:12px;color:var(--ink2);padding:8px 12px;border-bottom:1px solid var(--grid);white-space:nowrap;z-index:1}
+.tbl th.num,.tbl td.num{text-align:right}
+.tbl td{padding:7px 12px;border-bottom:1px solid var(--grid);vertical-align:middle}
+.tbl td.num{font-variant-numeric:tabular-nums}
+.tbl tbody tr:hover td{background:var(--wash)}
+.tbl tr.detail td{background:var(--wash);padding:12px 16px 14px 44px}
+.tbl tr.detail:hover td{background:var(--wash)}
+.tbl .x{width:34px;padding-right:0}
+.thbtn{background:none;border:0;padding:0;cursor:pointer;font:inherit;color:inherit;font-weight:inherit}
+.thbtn:hover{color:var(--ink)}
+th.sorted{color:var(--ink)}
+.xbtn{background:none;border:0;cursor:pointer;color:var(--ink2);padding:2px 6px;border-radius:4px}
+.xbtn:hover{background:var(--wash);color:var(--ink)}
+.cb{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.cb-n{min-width:46px;text-align:right}
+.cb-track{width:84px;height:6px;border-radius:0 4px 4px 0;flex:none;position:relative}
+.cb-fill{display:block;height:6px;border-radius:0 4px 4px 0;background:var(--s1)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;overflow-wrap:anywhere}
+.pill{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--border);color:var(--ink2);margin-left:6px}
+.sw-dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:8px;vertical-align:baseline}
+.tbl tr.detail .mini{width:auto;border-collapse:collapse;font-size:12.5px}
+.tbl tr.detail .mini th{position:static;background:transparent;font-size:11.5px;color:var(--ink2);text-align:left;font-weight:600;padding:3px 22px 3px 0;border:0}
+.tbl tr.detail .mini td{padding:3px 22px 3px 0;border:0;background:transparent;text-align:left}
+.tbl tr.detail .mini td.num{text-align:right;font-variant-numeric:tabular-nums}
+.tbl tr.detail .mini tbody tr:hover td{background:transparent}
+.empty{color:var(--ink2);padding:18px 12px;text-align:center}
+pre.q{margin:6px 0 0;padding:12px 14px;background:var(--wash);border-radius:8px;overflow:auto;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word}
+.method h3{font-size:13px;margin:16px 0 4px}
+.method p,.method li{color:var(--ink);font-size:13px;margin:4px 0}
+.method ul{padding-left:20px;margin:4px 0}
+.method .warn{border-left:3px solid var(--s2);padding:6px 12px;background:var(--wash);border-radius:0 8px 8px 0}
+.method .qh{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-weight:600;font-size:13px}
+#tip{position:fixed;z-index:50;pointer-events:none;background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:8px;padding:8px 10px;box-shadow:0 6px 24px rgba(0,0,0,.18);font-size:12px;max-width:290px}
+#tip[hidden]{display:none}
+.tt-title{font-weight:600;margin-bottom:5px;color:var(--ink2)}
+.tt-row{display:flex;align-items:center;gap:8px;line-height:1.7}
+.tt-key{width:12px;height:3px;border-radius:2px;flex:none;display:inline-block}
+.tt-key.none{background:transparent}
+.tt-val{font-variant-numeric:tabular-nums;font-size:13px}
+.tt-lab{color:var(--ink2)}
+.tt-note{margin-top:5px;color:var(--ink2);font-size:11.5px}
+.foot{color:var(--ink2);font-size:12px;margin-top:22px;line-height:1.6}
+@media (max-width:640px){.wrap{padding:14px 12px 40px}.grid2{grid-template-columns:1fr}.t-value{font-size:26px}.rk-row{grid-template-columns:1fr;gap:3px}.rk-bar{padding-right:2px}}
+
+.scope{border-left:3px solid var(--s4);background:var(--wash);padding:8px 12px;border-radius:6px;margin:0 0 14px;font-size:13px;color:var(--ink2)}
+.scope b{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>__TITLE__</h1>
+      <p class="sub" id="sub"></p>
+    </div>
+    <button class="ghost" id="theme" type="button" aria-label="Change colour theme">Theme: auto</button>
+  </header>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Sections"></nav>
+  <div class="filters" id="filters"></div>
+  <main id="view"></main>
+  <div class="foot" id="foot"></div>
+</div>
+<div id="tip" role="tooltip" hidden></div>
+<noscript>This report needs JavaScript to render its tables and charts.</noscript>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+(function(){
+'use strict';
+const D=JSON.parse(document.getElementById('data').textContent);
+const ND=D.days.length;
+
+/* ---------- helpers ---------- */
+const SVGT=new Set(['svg','g','rect','path','line','circle','text','polyline']);
+function h(tag,props,...kids){
+  const e=SVGT.has(tag)?document.createElementNS('http://www.w3.org/2000/svg',tag):document.createElement(tag);
+  if(props)for(const k in props){const v=props[k];if(v==null||v===false)continue;
+    if(k==='class')e.setAttribute('class',v);
+    else if(k==='text')e.textContent=v;
+    else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);
+    else e.setAttribute(k,v===true?'':v);}
+  for(const c of kids.flat(Infinity)){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(String(c)));}
+  return e;
+}
+const $=s=>document.querySelector(s);
+const fmt=n=>Math.round(n).toLocaleString('en-US');
+const pct=(n,d=1)=>n.toFixed(d)+'%';
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const dayDate=i=>new Date(D.days[0]+'T00:00:00Z').getTime()+i*864e5;
+const fmtDay=i=>{const d=new Date(dayDate(i));return MON[d.getUTCMonth()]+' '+d.getUTCDate()};
+const fmtLong=i=>new Date(dayDate(i)).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+const weekKey=i=>{const wd=(new Date(dayDate(i)).getUTCDay()+6)%7;return i-wd};
+const axisFmt=(v,max)=>v===0?'0':max>=1e6?(v/1e6)+'M':max>=1e4?(v/1e3)+'K':fmt(v);
+function nice(max,isPct){
+  if(isPct)return{max:100,step:25};
+  let p=Math.pow(10,Math.floor(Math.log10(max/5)));
+  for(let k=0;k<6;k++){for(const s of [1,2,2.5,5]){const st=s*p;if(max/st<=5)return{max:Math.ceil(max/st)*st,step:st};}p*=10;}
+  return{max,step:max};
+}
+const SLOT=['','var(--s1)','var(--s2)','var(--s3)','var(--s4)','var(--s5)','var(--s6)'];
+const MUTED='var(--muted)';
+
+/* ---------- precompute ---------- */
+const callsDay=new Array(ND).fill(0);D.toolDay.forEach(([d,t,c])=>callsDay[d]+=c);
+const authByDay=Array.from({length:ND},()=>[]);D.authDay.forEach(([d,u])=>authByDay[d].push(u));
+const sessByDay=Array.from({length:ND},()=>[]);D.sessions.forEach(([d,s])=>sessByDay[d].push(s));
+const nA=D.agents.length;
+const agentByDay=Array.from({length:ND},()=>new Array(nA).fill(0));D.agentDay.forEach(([d,a,c])=>agentByDay[d][a]+=c);
+function firstLast(n,rows,idx){const f=new Array(n).fill(ND),l=new Array(n).fill(-1);rows.forEach(r=>{const d=r[0],k=r[idx];if(d<f[k])f[k]=d;if(d>l[k])l[k]=d;});return{f,l};}
+const toolFL=firstLast(D.tools.length,D.toolDay,1);
+const agentFL=firstLast(nA,D.agentDay,1);
+const callerFL=firstLast(D.callers.length,D.outDay,1);
+const authFL=firstLast(D.auth.length,D.authDay,1);
+const acctFL=firstLast(D.acct.length,D.acctDay,1);
+const firstSess=D.sessions.length?Math.min(...D.sessions.map(r=>r[0])):ND;
+const lastDayIdx=D.partialLast?ND-1:-1;   // only a day that is still being logged is partial
+const NAMED=D.acct.some(a=>a[1]);           // business names show only if found in the logs
+const EVER_USED=new Set(D.toolDay.map(r=>r[1])).size;   // tools with at least one exact tools/call
+
+/* ---------- state ---------- */
+const TABS=[['overview','Overview'],['accounts','Accounts'],['agents','AI agents'],['tools','Tools'],['users','Users'],['method','Method & queries']];
+const st={tab:'overview',range:'all',gran:'week',trendView:'chart',mixView:'chart',mixMode:'counts',usersView:'callers',aud:'all',
+  q:{tools:'',users:''},open:{tools:new Set(),callers:new Set(),auth:new Set(),agents:new Set()},
+  sort:{tools:{key:'calls',dir:-1},callers:{key:'est',dir:-1},auth:{key:'reqs',dir:-1},agents:{key:'calls',dir:-1},accts:{key:'reqs',dir:-1}}};
+st.q.accts='';st.open.accts=new Set();
+const RANGES=[['all',D.windowLabel,ND],...[['30','Last 30 days',30],['14','Last 14 days',14],['7','Last 7 days',7]].filter(r=>r[2]<ND)];
+function cur(){const r=RANGES.find(x=>x[0]===st.range),n=Math.min(r[2],ND);return{lo:ND-n,hi:ND-1,n,label:r[1]};}
+const rangeText=({lo,hi})=>fmtDay(lo)+' – '+fmtDay(hi)+', '+new Date(dayDate(hi)).getUTCFullYear();
+
+/* ---------- aggregation (range-scoped) ---------- */
+const memo=new Map();
+function compute(lo,hi){
+  const key=lo+'-'+hi;if(memo.has(key))return memo.get(key);
+  const S={lo,hi,calls:0,tool:new Map(),agent:new Map(),authU:new Map(),callers:new Map(),toolUsers:new Map(),sess:new Set(),unattr:0,acct:new Map(),bnSeen:new Set()};
+  for(const[d,a,u,b,r]of D.acctDay)if(d>=lo&&d<=hi){let o=S.acct.get(a);if(!o){o={reqs:0,days:new Set(),users:new Map(),bns:new Map()};S.acct.set(a,o);}
+    o.reqs+=r;o.days.add(d);o.users.set(u,(o.users.get(u)||0)+r);if(b>=0){o.bns.set(b,(o.bns.get(b)||0)+r);S.bnSeen.add(b);}}
+  for(const[d,t,c]of D.toolDay)if(d>=lo&&d<=hi){S.calls+=c;S.tool.set(t,(S.tool.get(t)||0)+c);}
+  for(const[d,a,c]of D.agentDay)if(d>=lo&&d<=hi)S.agent.set(a,(S.agent.get(a)||0)+c);
+  for(const[d,u,r]of D.authDay)if(d>=lo&&d<=hi){let o=S.authU.get(u);if(!o){o={reqs:0,days:new Set()};S.authU.set(u,o);}o.reqs+=r;o.days.add(d);}
+  for(const[d,s]of D.sessions)if(d>=lo&&d<=hi)S.sess.add(s);
+  const tb=new Map();
+  for(const[d,u,t,b]of D.outDay)if(d>=lo&&d<=hi){
+    let o=S.callers.get(u);if(!o){o={backend:0,days:new Set(),tools:new Map(),est:0,estTool:new Map()};S.callers.set(u,o);}
+    o.backend+=b;o.days.add(d);o.tools.set(t,(o.tools.get(t)||0)+b);tb.set(t,(tb.get(t)||0)+b);
+    let m=S.toolUsers.get(t);if(!m){m=new Map();S.toolUsers.set(t,m);}m.set(u,(m.get(u)||0)+b);
+  }
+  // allocate each tool's EXACT call total across users in proportion to their backend calls for that tool
+  let attributed=0;
+  S.callers.forEach(o=>{o.tools.forEach((b,t)=>{const e=(S.tool.get(t)||0)*b/tb.get(t);o.est+=e;o.estTool.set(t,e);attributed+=e;});});
+  S.unattr=S.calls-attributed;
+  memo.set(key,S);return S;
+}
+
+/* ---------- tooltip ---------- */
+const tip=$('#tip');
+function tipShow(ev,anchor,sp){
+  const kids=[h('div',{class:'tt-title',text:sp.title}),
+    ...sp.rows.map(r=>h('div',{class:'tt-row'},h('span',{class:'tt-key'+(r.key?'':' none'),style:r.key?'background:'+r.key:null}),h('strong',{class:'tt-val',text:r.value}),h('span',{class:'tt-lab',text:r.label})))];
+  if(sp.note)kids.push(h('div',{class:'tt-note',text:sp.note}));
+  tip.replaceChildren(...kids);   /* never pass null: replaceChildren would print the string "null" */
+  tip.hidden=false;
+  let x,y;
+  if(ev&&ev.clientX!=null&&String(ev.type).startsWith('pointer')){x=ev.clientX;y=ev.clientY;}
+  else{const r=anchor.getBoundingClientRect();x=r.left+r.width/2;y=r.top+24;}
+  const w=tip.offsetWidth,ht=tip.offsetHeight;let L=x+14,T=y+14;
+  if(L+w>innerWidth-8)L=x-w-14;if(T+ht>innerHeight-8)T=y-ht-14;
+  tip.style.left=Math.max(8,L)+'px';tip.style.top=Math.max(8,T)+'px';
+}
+const tipHide=()=>{tip.hidden=true;};
+
+/* ---------- charts ---------- */
+function topRound(x,y,w,hh,r){r=Math.min(r,w/2,hh);return`M${x},${y+hh}V${y+r}Q${x},${y} ${x+r},${y}H${x+w-r}Q${x+w},${y} ${x+w},${y+r}V${y+hh}Z`;}
+const M={l:48,r:96,t:12,b:28};
+function frame(host,H){
+  const W=Math.max(320,host.clientWidth);
+  return{W,H,iw:W-M.l-M.r,ih:H-M.t-M.b};
+}
+function gridAxes(svg,f,sc,isPct,yv){
+  for(let v=0;v<=sc.max+1e-9;v+=sc.step){
+    svg.append(h('line',{class:v===0?'axis':'grid',x1:M.l,x2:f.W-M.r,y1:yv(v),y2:yv(v)}),
+      h('text',{class:'tick',x:M.l-8,y:yv(v)+4,'text-anchor':'end',text:isPct?v+'%':axisFmt(v,sc.max)}));
+  }
+}
+function xLabels(svg,f,o,band){
+  const step=Math.max(1,Math.ceil(58/band));
+  o.labels.forEach((lab,i)=>{if(i%step===0)svg.append(h('text',{class:'xl',x:M.l+band*i+band/2,y:f.H-8,'text-anchor':'middle',text:lab}));});
+}
+function columnChart(host,o){
+  host.replaceChildren();
+  const f=frame(host,230),n=o.labels.length;
+  const tot=o.labels.map((_,i)=>o.series.reduce((a,s)=>a+s.vals[i],0));
+  const sc=nice(Math.max(o.pct?100:Math.max(...tot),1),o.pct);
+  const yv=v=>M.t+f.ih-(v/sc.max)*f.ih;
+  const svg=h('svg',{width:f.W,height:f.H,viewBox:`0 0 ${f.W} ${f.H}`,role:'img','aria-label':o.title});
+  gridAxes(svg,f,sc,o.pct,yv);
+  const band=f.iw/n,bw=Math.max(2,Math.min(24,band*0.72)),groups=[];
+  o.labels.forEach((lab,i)=>{
+    const cx=M.l+band*i+band/2,g=h('g',{class:'col'+(o.partial[i]?' partial':'')});groups.push(g);
+    g.append(h('rect',{class:'bandbg',x:M.l+band*i,y:M.t,width:band,height:f.ih}));
+    let cum=0;const segs=o.series.map(s=>({s,v:s.vals[i]})).filter(x=>x.v>0);
+    segs.forEach((x,k)=>{
+      const yt=yv(cum+x.v);let yb=yv(cum);if(k>0)yb-=2;const hh=Math.max(1,yb-yt);cum+=x.v;
+      const style='fill:'+x.s.color;
+      g.append(k===segs.length-1?h('path',{class:'seg',d:topRound(cx-bw/2,yt,bw,hh,4),style}):h('rect',{class:'seg',x:cx-bw/2,y:yt,width:bw,height:hh,style}));
+    });
+    svg.append(g);
+  });
+  xLabels(svg,f,o,band);
+  // selective direct labels: the peak and the latest bucket
+  const lab=[];if(o.labelIdx)o.labelIdx.forEach(i=>{if(!lab.some(j=>Math.abs(j-i)*band<44))lab.push(i);});
+  lab.forEach(i=>svg.append(h('text',{class:'dl',x:M.l+band*i+band/2,y:yv(tot[i])-6,'text-anchor':'middle',text:o.labelFmt?o.labelFmt(tot[i]):fmt(tot[i])})));
+  o.labels.forEach((_,i)=>{
+    const hit=h('rect',{class:'hit',x:M.l+band*i,y:M.t,width:band,height:f.ih,tabindex:0,'aria-label':o.labels[i]+': '+o.tip(i).rows.map(r=>r.value+' '+r.label).join(', ')});
+    const on=ev=>{groups[i].classList.add('hl');tipShow(ev,hit,o.tip(i));};
+    const off=()=>{groups[i].classList.remove('hl');tipHide();};
+    ['pointerenter','pointermove','focus'].forEach(t=>hit.addEventListener(t,on));
+    ['pointerleave','blur'].forEach(t=>hit.addEventListener(t,off));
+    svg.append(hit);
+  });
+  host.append(svg);
+}
+function lineChart(host,o){
+  host.replaceChildren();
+  const f=frame(host,200),n=o.labels.length;
+  const sc=nice(Math.max(1,...o.series.flatMap(s=>s.vals)));
+  const yv=v=>M.t+f.ih-(v/sc.max)*f.ih;
+  const band=f.iw/n,xv=i=>M.l+band*i+band/2;
+  const svg=h('svg',{width:f.W,height:f.H,viewBox:`0 0 ${f.W} ${f.H}`,role:'img','aria-label':o.title});
+  gridAxes(svg,f,sc,false,yv);xLabels(svg,f,o,band);
+  o.series.forEach(s=>{
+    svg.append(h('polyline',{class:'ln2',points:s.vals.map((v,i)=>xv(i)+','+yv(v)).join(' '),style:'stroke:'+s.color}));
+    s.vals.forEach((v,i)=>{if(o.partial[i]||i===n-1)svg.append(h('circle',{class:'dot',cx:xv(i),cy:yv(v),r:4,style:'fill:'+(o.partial[i]?'var(--ring)':s.color)+';stroke:'+(o.partial[i]?s.color:'var(--ring)')}));});
+  });
+  // direct end labels (skipped if they would collide)
+  const ends=o.series.map(s=>({s,y:yv(s.vals[n-1])}));
+  if(ends.length<=4&&ends.every((e,i)=>ends.every((e2,j)=>i===j||Math.abs(e.y-e2.y)>=15)))
+    ends.forEach(e=>svg.append(h('text',{class:'dlab',x:xv(n-1)+11,y:e.y+4,text:e.s.name+' '+fmt(e.s.vals[n-1])})));
+  const xh=h('line',{class:'xhair',y1:M.t,y2:M.t+f.ih,style:'display:none'});const dots=o.series.map(s=>h('circle',{class:'dot',r:4,style:'display:none;fill:'+s.color}));
+  svg.append(xh,...dots);
+  o.labels.forEach((_,i)=>{
+    const hit=h('rect',{class:'hit',x:M.l+band*i,y:M.t,width:band,height:f.ih,tabindex:0,'aria-label':o.labels[i]+': '+o.tip(i).rows.map(r=>r.value+' '+r.label).join(', ')});
+    const on=ev=>{xh.setAttribute('x1',xv(i));xh.setAttribute('x2',xv(i));xh.style.display='';dots.forEach((d,k)=>{d.setAttribute('cx',xv(i));d.setAttribute('cy',yv(o.series[k].vals[i]));d.style.display='';});tipShow(ev,hit,o.tip(i));};
+    const off=()=>{xh.style.display='none';dots.forEach(d=>d.style.display='none');tipHide();};
+    ['pointerenter','pointermove','focus'].forEach(t=>hit.addEventListener(t,on));
+    ['pointerleave','blur'].forEach(t=>hit.addEventListener(t,off));
+    svg.append(hit);
+  });
+  host.append(svg);
+}
+function legend(items,kind){
+  return h('div',{class:'legend'},items.map(it=>h('span',{class:'it'},h('span',{class:kind==='line'?'ln':'sw',style:'background:'+it.color}),it.name)));
+}
+function ranked(items,{max,fmtv}){
+  max=max||Math.max(1,...items.map(i=>i.value));
+  return h('div',{class:'ranked'},items.map(it=>h('div',{class:'rk-row'},
+    h('div',{class:'rk-label',title:it.label},it.color?h('i',{style:'background:'+it.color}):null,h('span',{class:'rk-t',text:it.label})),
+    h('div',{class:'rk-bar'},h('span',{class:'rk-fill',style:`width:${Math.max(0.5,it.value/max*74)}%;`+(it.color?'background:'+it.color:'')}),h('span',{class:'rk-val',text:fmtv?fmtv(it.value):fmt(it.value)})))));
+}
+
+/* ---------- tables ---------- */
+// monospace identifier that may only wrap after an underscore (keeps names readable; <wbr> adds no characters)
+const monoName=s=>h('span',{class:'mono'},String(s).split('_').flatMap((p,i,a)=>i<a.length-1?[p+'_',h('wbr')]:[p]));
+function dataTable(sp){
+  const cols=sp.cols,rows=sp.rows.slice();
+  if(!sp.static){const c=cols.find(c=>c.key===sp.sort.key)||cols[0];
+    rows.sort((a,b)=>{const x=c.val(a),y=c.val(b);const r=typeof x==='string'?x.localeCompare(y):x-y;return((r||0)*sp.sort.dir)||String(sp.id(a)).localeCompare(String(sp.id(b)));});}
+  const maxes={};cols.forEach(c=>{if(c.bar)maxes[c.key]=Math.max(1,...rows.map(r=>c.val(r)));});
+  const thead=h('thead',null,h('tr',null,sp.expand?h('th',{class:'x'}):null,cols.map(c=>{
+    if(sp.static)return h('th',{class:c.num?'num':'',text:c.label});
+    const act=sp.sort.key===c.key;
+    return h('th',{class:(c.num?'num ':'')+(act?'sorted':''),'aria-sort':act?(sp.sort.dir>0?'ascending':'descending'):'none'},
+      h('button',{class:'thbtn',type:'button',onclick:()=>{if(act)sp.sort.dir*=-1;else{sp.sort.key=c.key;sp.sort.dir=c.num?-1:1;}sp.redraw();}},c.label,act?h('span',{'aria-hidden':'true',text:sp.sort.dir>0?' ↑':' ↓'}):null));
+  })));
+  const tbody=h('tbody');
+  if(!rows.length)tbody.append(h('tr',null,h('td',{colspan:cols.length+(sp.expand?1:0),class:'empty',text:'No rows match the current filters.'})));
+  rows.forEach(r=>{
+    const key=sp.id(r),open=!!(sp.expand&&sp.open.has(key)),tr=h('tr',{class:open?'open':''});
+    if(sp.expand)tr.append(h('td',{class:'x'},h('button',{class:'xbtn',type:'button','aria-expanded':String(open),'aria-label':(open?'Collapse ':'Expand ')+sp.label(r),onclick:()=>{open?sp.open.delete(key):sp.open.add(key);sp.redraw();}},open?'▾':'▸')));
+    cols.forEach(c=>{
+      const v=c.val(r),txt=c.fmt?c.fmt(v,r):(typeof v==='number'?fmt(v):v);
+      let content;
+      if(c.cell)content=c.cell(r);
+      else if(c.bar)content=h('div',{class:'cb'},h('span',{class:'cb-n',text:txt}),h('span',{class:'cb-track'},h('span',{class:'cb-fill',style:`width:${v/maxes[c.key]*100}%`})));
+      else content=txt;
+      tr.append(h('td',{class:c.num?'num':''},content));
+    });
+    tbody.append(tr);
+    if(open)tbody.append(h('tr',{class:'detail'},h('td',{colspan:cols.length+1},sp.expand(r))));
+  });
+  return h('div',{class:'tbl-wrap'},h('table',{class:'tbl'},thead,tbody));
+}
+const csvOf=(cols,rows)=>{const e=v=>{v=String(v==null?'':v);return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};return[cols.map(c=>e(c.label)).join(','),...rows.map(r=>cols.map(c=>e(c.csv?c.csv(r):c.val(r))).join(','))].join('\n');};
+function download(name,text){const a=h('a',{href:URL.createObjectURL(new Blob([text],{type:'text/csv'})),download:name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1500);}
+function seg(opts,cur,onPick,label){return h('div',{class:'seg',role:'group','aria-label':label},opts.map(([k,t])=>h('button',{type:'button','aria-pressed':String(cur===k),onclick:()=>onPick(k)},t)));}
+function card(title,subtitle,right,...body){return h('section',{class:'card'},h('div',{class:'hd'},h('div',null,h('h2',{text:title}),subtitle?h('div',{class:'s',text:subtitle}):null),h('div',{class:'r'},right)),...body);}
+function tile(label,value,sub,delta){return h('div',{class:'tile'},h('div',{class:'t-label',text:label}),h('div',{class:'t-value',text:value}),sub?h('div',{class:'t-sub',text:sub}):null,delta);}
+function deltaEl(c,p,n){if(p==null||!p)return null;const d=(c-p)/p*100;return h('div',{class:'t-delta '+(d>=0?'up':'')},h('span',{class:'ic','aria-hidden':'true',text:d>=0?'▲':'▼'}),(d>=0?'+':'−')+Math.abs(d).toFixed(0)+'% vs prior '+n+' days');}
+
+/* ---------- time buckets ---------- */
+function buckets(lo,hi,gran){
+  const bs=[];
+  if(gran==='day'){for(let d=lo;d<=hi;d++)bs.push({lo:d,hi:d,days:1,label:fmtDay(d),full:fmtLong(d),partial:d===lastDayIdx});return bs;}
+  let c=null;
+  for(let d=lo;d<=hi;d++){const k=weekKey(d);if(!c||c.k!==k){c={k,lo:d,hi:d,days:0};bs.push(c);}c.hi=d;c.days++;}
+  bs.forEach(b=>{const mon=new Date(dayDate(0)+b.k*864e5),sun=new Date(dayDate(0)+(b.k+6)*864e5);
+    const f=d=>MON[d.getUTCMonth()]+' '+d.getUTCDate();
+    b.label=f(mon);b.full='Week of '+f(mon)+' – '+f(sun);b.partial=b.days<7||b.hi===lastDayIdx;});
+  return bs;
+}
+function bucketMetrics(b){
+  let calls=0;const act=new Set(),ss=new Set();
+  for(let d=b.lo;d<=b.hi;d++){calls+=callsDay[d];authByDay[d].forEach(u=>act.add(u));sessByDay[d].forEach(s=>ss.add(s));}
+  let nw=0,cum=0;D.auth.forEach((_,u)=>{const f=authFL.f[u];if(f<=b.hi){cum++;if(f>=b.lo)nw++;}});
+  return{calls,active:act.size,nw,cum,sess:ss.size};
+}
+const partialNote=b=>b.partial?(st.gran==='week'?'Partial week ('+b.days+' of 7 days in range, incl. today)':'Partial day (data pulled mid-day)'):null;
+
+/* ---------- views ---------- */
+function renderOverview(root){
+  const R=cur(),S=compute(R.lo,R.hi),prevLo=R.lo-R.n,P=(st.range!=='all'&&prevLo>=0)?compute(prevLo,R.lo-1):null;
+  let aInt=0;S.authU.forEach((o,u)=>{if(D.auth[u][2])aInt++;});
+  const ident=[...S.agent.keys()].filter(a=>D.agents[a].ident).length,unid=S.agent.size-ident;
+  root.append(h('div',{class:'tiles'},
+    tile('Tool calls',fmt(S.calls),D.scoped?'all users · exact':null,P?deltaEl(S.calls,P.calls,R.n):null),
+    tile('Accounts',fmt(S.acct.size),fmt(S.bnSeen.size)+' business number'+(S.bnSeen.size===1?'':'s'),P?deltaEl(S.acct.size,P.acct.size,R.n):null),
+    tile('Authenticated users',fmt(S.authU.size),aInt+' internal · '+(S.authU.size-aInt)+' external',P?deltaEl(S.authU.size,P.authU.size,R.n):null),
+    tile('Users who called a tool',fmt(S.callers.size),'estimated · from masked emails'+(D.scoped?' · all users':''),P?deltaEl(S.callers.size,P.callers.size,R.n):null),
+    tile('AI agents',String(ident),unid?'identified clients · +'+unid+' unidentified':'identified clients'),
+    tile('Tools used',String(S.tool.size),'of '+EVER_USED+' used in this report'),
+    tile('Agent sessions',R.hi<firstSess||!D.sessions.length?'—':fmt(S.sess.size),D.sessions.length?(firstSess>0?'tracked from '+fmtDay(firstSess)+' only':'distinct agent sessions'):'none in window')));
+  // highlights
+  const items=[];
+  let pk=R.lo;for(let d=R.lo;d<=R.hi;d++)if(callsDay[d]>callsDay[pk])pk=d;
+  const tc=new Map();D.toolDay.forEach(([d,t,c])=>{if(d===pk)tc.set(t,c);});const top=[...tc].sort((a,b)=>b[1]-a[1])[0];
+  if(top)items.push(['Peak day',h('span',null,h('b',{text:fmtDay(pk)}),' — '+fmt(callsDay[pk])+' calls, '+pct(top[1]/callsDay[pk]*100,0)+' of them ',h('span',{class:'mono',text:D.tools[top[0]]}),'.')]);
+  const ag=[...S.agent].sort((a,b)=>b[1]-a[1]);
+  if(ag.length)items.push(['Leading agent',h('span',null,h('b',{text:D.agents[ag[0][0]].name}),' — '+pct(ag[0][1]/S.calls*100)+' of calls.')]);
+  let oa=0;S.agent.forEach((c,a)=>{if(D.agents[a].group==='OpenAI')oa+=c;});
+  const oaFirst=Math.min(ND,...D.agents.map((a,i)=>a.group==='OpenAI'?agentFL.f[i]:ND));
+  items.push(['Non-Anthropic clients',h('span',null,h('b',{text:pct(oa/S.calls*100)}),' of calls come from OpenAI clients (first seen '+fmtDay(oaFirst)+').')]);
+  const est=[...S.callers.values()].map(o=>o.est).sort((a,b)=>b-a),tot=est.reduce((a,b)=>a+b,0);
+  if(est.length){const k=Math.max(1,Math.floor(est.length*0.1));items.push(['Concentration',h('span',null,'The top 10% of tool-calling users (',h('b',{text:String(k)}),') make ',h('b',{text:pct(est.slice(0,k).reduce((a,b)=>a+b,0)/tot*100,0)}),' of calls (estimated).')]);}
+  root.append(h('div',{class:'hl-strip'},items.map(([k,v])=>h('div',{class:'hl-item'},h('span',{class:'k',text:k}),v))));
+  // usage over time
+  const bs=buckets(R.lo,R.hi,st.gran),ms=bs.map(bucketMetrics);
+  const unit=st.gran==='week'?'Weekly':'Daily';
+  const right=seg([['chart','Chart'],['table','Table']],st.trendView,k=>{st.trendView=k;render();},'View');
+  const host1=h('div',{class:'chartbox'}),host2=h('div',{class:'chartbox'});
+  const trendBody=[];
+  if(st.trendView==='chart'){
+    trendBody.push(h('div',{class:'note',style:'margin:0 0 4px;font-weight:600;color:var(--ink)',text:'Tool calls'}),host1,
+      h('div',{class:'note',style:'margin:12px 0 4px;font-weight:600;color:var(--ink)',text:'Users'}),
+      legend([{name:'Active users (authenticated)',color:'var(--s1)'},{name:'Cumulative users in window',color:MUTED}],'line'),host2,
+      h('div',{class:'note',text:'Lighter bars / hollow markers = partial period. Hover or tab onto a period for exact values; switch to Table for the full numbers.'}));
+  }else{
+    trendBody.push(dataTable({static:true,id:r=>r.label,rows:bs.map((b,i)=>({b,m:ms[i]})),cols:[
+      {key:'p',label:unit==='Weekly'?'Week starting':'Day',val:r=>r.b.label+(r.b.partial?' *':'')},
+      {key:'d',label:'Days',num:true,val:r=>r.b.days},
+      {key:'c',label:'Tool calls',num:true,val:r=>r.m.calls},
+      {key:'cd',label:'Calls / day',num:true,val:r=>Math.round(r.m.calls/r.b.days)},
+      {key:'a',label:'Active users',num:true,val:r=>r.m.active},
+      {key:'n',label:'New users',num:true,val:r=>r.m.nw},
+      {key:'u',label:'Cumulative users',num:true,val:r=>r.m.cum},
+      {key:'s',label:'Agent sessions',num:true,val:r=>r.m.sess,fmt:v=>v?fmt(v):'—'}]}),
+      h('div',{class:'note',text:'* partial period. Agent sessions are only reported from '+fmtDay(firstSess)+'. Active/new/cumulative users count distinct authenticated user ids.'}));
+  }
+  root.append(card('Usage over time',unit+' · '+R.label+' ('+rangeText(R)+')',right,...trendBody));
+  if(st.trendView==='chart'){
+    const L=bs.map(b=>b.label),PA=bs.map(b=>b.partial);
+    let mx=-1;ms.forEach((m,i)=>{if(!bs[i].partial&&(mx<0||m.calls>ms[mx].calls))mx=i;});
+    if(mx<0)mx=ms.reduce((a,m,i)=>m.calls>ms[a].calls?i:a,0);
+    const idx=[mx,bs.length-1];
+    const draw=()=>{
+      columnChart(host1,{title:'Tool calls per '+(st.gran==='week'?'week':'day'),labels:L,partial:PA,stacked:false,series:[{name:'Tool calls',color:'var(--s1)',vals:ms.map(m=>m.calls)}],labelIdx:idx,
+        tip:i=>({title:bs[i].full,rows:[{key:'var(--s1)',value:fmt(ms[i].calls),label:'tool calls'},...(bs[i].days>1?[{value:fmt(ms[i].calls/bs[i].days),label:'per day'}]:[])],note:partialNote(bs[i])})});
+      lineChart(host2,{title:'Active and cumulative users',labels:L,partial:PA,series:[{name:'Cumulative',color:MUTED,vals:ms.map(m=>m.cum)},{name:'Active',color:'var(--s1)',vals:ms.map(m=>m.active)}],
+        tip:i=>({title:bs[i].full,rows:[{key:'var(--s1)',value:fmt(ms[i].active),label:'active users'},{key:MUTED,value:fmt(ms[i].cum),label:'cumulative users'},{value:fmt(ms[i].nw),label:'new users'}],note:partialNote(bs[i])})});
+    };
+    redraws.push(draw);requestAnimationFrame(draw);
+  }
+  // ranked glance cards
+  const aitems=ag.slice(0,6).map(([a,c])=>({label:D.agents[a].name,value:c,color:D.agents[a].slot?SLOT[D.agents[a].slot]:MUTED}));
+  const titems=[...S.tool].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([t,c])=>({label:D.tools[t],value:c}));
+  const link=(tab,text)=>h('button',{class:'ghost',type:'button',onclick:()=>go(tab)},text+' →');
+  root.append(h('div',{class:'grid2'},
+    card('Top AI agents','By tool calls · '+R.label,link('agents','All agents'),ranked(aitems,{})),
+    card('Top tools','By tool calls · '+R.label+' · '+S.tool.size+' tools used',link('tools','All tools'),ranked(titems,{}))));
+  const acItems=[...S.acct].sort((a,b)=>b[1].reqs-a[1].reqs).slice(0,10).map(([a,o])=>({label:acctLabel(a),value:o.reqs}));
+  if(acItems.length)root.append(card('Top accounts','By authenticated requests · '+R.label+' · '+S.acct.size+' account'+(S.acct.size===1?'':'s'),link('accounts','All accounts'),ranked(acItems,{})));
+}
+
+function renderAgents(root){
+  const R=cur(),S=compute(R.lo,R.hi),bs=buckets(R.lo,R.hi,st.gran);
+  // series: fixed slot per entity (by overall rank); the long tail folds into one muted "Other"
+  const present=a=>S.agent.has(a);
+  const named=D.agents.map((x,i)=>({x,i})).filter(o=>o.x.slot&&present(o.i)).sort((a,b)=>a.x.slot-b.x.slot);
+  const otherIdx=D.agents.map((x,i)=>i).filter(i=>!D.agents[i].slot&&present(i));
+  const defs=named.map(o=>({name:o.x.name,color:SLOT[o.x.slot],ids:[o.i]}));
+  if(otherIdx.length)defs.push({name:'Other ('+otherIdx.length+' smaller clients)',color:MUTED,ids:otherIdx});
+  const vals=defs.map(df=>bs.map(b=>{let s=0;for(let d=b.lo;d<=b.hi;d++)df.ids.forEach(a=>s+=agentByDay[d][a]);return s;}));
+  const totals=bs.map((_,i)=>vals.reduce((a,v)=>a+v[i],0));
+  const isPct=st.mixMode==='share';
+  const series=defs.map((df,k)=>({name:df.name,color:df.color,vals:vals[k].map((v,i)=>isPct?(totals[i]?v/totals[i]*100:0):v)}));
+  const right=h('div',{class:'r',style:'display:flex;gap:8px'},seg([['counts','Calls'],['share','Share %']],st.mixMode,k=>{st.mixMode=k;render();},'Measure'),seg([['chart','Chart'],['table','Table']],st.mixView,k=>{st.mixView=k;render();},'View'));
+  const host=h('div',{class:'chartbox'});
+  let body;
+  if(st.mixView==='chart')body=[legend(defs.map(d=>({name:d.name,color:d.color}))),host,h('div',{class:'note',text:'Colours follow the agent, not its rank in the current filter. Lighter segments = partial period. Hover or tab onto a period for exact values.'})];
+  else body=[dataTable({static:true,id:r=>r.b.label,rows:bs.map((b,i)=>({b,i})),cols:[{key:'p',label:st.gran==='week'?'Week starting':'Day',val:r=>r.b.label+(r.b.partial?' *':'')},
+    ...defs.map((df,k)=>({key:'k'+k,label:df.name,num:true,val:r=>vals[k][r.i],fmt:v=>v?fmt(v):'—'})),{key:'t',label:'Total',num:true,val:r=>totals[r.i]}]}),h('div',{class:'note',text:'* partial period. Counts are tool calls.'})];
+  root.append(card('Agent mix over time',(st.gran==='week'?'Weekly':'Daily')+' · '+R.label+' ('+rangeText(R)+')',right,...body));
+  if(st.mixView==='chart'){
+    const draw=()=>columnChart(host,{title:'Tool calls by agent',labels:bs.map(b=>b.label),partial:bs.map(b=>b.partial),stacked:true,pct:isPct,series,
+      tip:i=>({title:bs[i].full,rows:[...series.map((s,k)=>({key:s.color,value:isPct?pct(s.vals[i]):fmt(s.vals[i]),label:s.name})).reverse(),{value:fmt(totals[i]),label:'total calls'}],note:partialNote(bs[i])})});
+    redraws.push(draw);requestAnimationFrame(draw);
+  }
+  // agents table
+  const rows=[...S.agent].map(([a,c])=>({a,name:D.agents[a].name,group:D.agents[a].group,calls:c,share:c/S.calls*100,first:agentFL.f[a],last:agentFL.l[a]}));
+  const draw=()=>{
+    host2.replaceChildren(dataTable({id:r=>r.a,label:r=>r.name,rows,sort:st.sort.agents,open:st.open.agents,redraw:draw,
+      cols:[{key:'name',label:'Agent client',val:r=>r.name,cell:r=>h('span',null,h('span',{class:'sw-dot',style:'background:'+(D.agents[r.a].slot?SLOT[D.agents[r.a].slot]:MUTED)}),r.name)},
+        {key:'group',label:'Family',val:r=>r.group},
+        {key:'calls',label:'Tool calls',num:true,bar:true,val:r=>r.calls},
+        {key:'share',label:'Share',num:true,val:r=>r.share,fmt:v=>pct(v)},
+        {key:'first',label:'First seen',num:true,val:r=>r.first,fmt:v=>fmtDay(v)},
+        {key:'last',label:'Last active',num:true,val:r=>r.last,fmt:v=>fmtDay(v)}],
+      expand:r=>{
+        const m=new Map();D.agentRaw.forEach(([d,c,x,u,a,n])=>{if(a===r.a&&d>=R.lo&&d<=R.hi){const k=c+'\u0001'+x+'\u0001'+u;m.set(k,(m.get(k)||0)+n);}});
+        const list=[...m].sort((a,b)=>b[1]-a[1]);
+        return h('div',null,h('div',{class:'note',style:'margin:0 0 6px',text:'Raw request headers behind this client (clientInfo.name · x-anthropic-client · user-agent)'}),
+          h('table',{class:'mini'},h('thead',null,h('tr',null,['clientInfo.name','x-anthropic-client','user-agent'].map(t=>h('th',{text:t})),h('th',{text:'Calls'}))),
+            h('tbody',null,list.map(([k,n])=>{const p=k.split('\u0001');return h('tr',null,p.map(t=>h('td',{class:'mono',text:t||'—'})),h('td',{class:'num',text:fmt(n)}));}))));
+      }}));
+  };
+  const host2=h('div');
+  root.append(card('All agent clients','Click ▸ to see the raw headers each client sends · '+R.label,
+    h('button',{class:'ghost',type:'button',onclick:()=>download('mcp_agents.csv',csvOf([{label:'Agent',val:r=>r.name},{label:'Family',val:r=>r.group},{label:'Tool calls',val:r=>r.calls},{label:'Share %',val:r=>r.share.toFixed(2)},{label:'First seen',val:r=>D.days[r.first]},{label:'Last active',val:r=>D.days[r.last]}],rows))},'Download CSV'),host2,
+    h('div',{class:'note',text:'Agents are normalised on the x-anthropic-client header first, then client name / user-agent. clientInfo.name is empty before Nov 11, so older traffic is identified by header only. Unidentified = no usable client header.'})));
+  draw();
+}
+
+function renderTools(root){
+  const R=cur(),S=compute(R.lo,R.hi);
+  const all=[...S.tool].map(([t,c])=>({t,name:D.tools[t],calls:c,share:c/S.calls*100,users:S.toolUsers.get(t)?S.toolUsers.get(t).size:0,first:toolFL.f[t],last:toolFL.l[t]}));
+  const host=h('div'),count=h('span'),inp=h('input',{type:'search',placeholder:'Search tools…','aria-label':'Search tools',value:st.q.tools});
+  const cols=[{key:'name',label:'Tool',val:r=>r.name,cell:r=>monoName(r.name)},
+    {key:'calls',label:'Tool calls',num:true,bar:true,val:r=>r.calls},
+    {key:'share',label:'Share',num:true,val:r=>r.share,fmt:v=>pct(v)},
+    {key:'users',label:'Users (est.)',num:true,val:r=>r.users},
+    {key:'first',label:'First seen',num:true,val:r=>r.first,fmt:v=>fmtDay(v)},
+    {key:'last',label:'Last active',num:true,val:r=>r.last,fmt:v=>fmtDay(v)}];
+  let shown=all;
+  const draw=()=>{
+    const q=st.q.tools.trim().toLowerCase();shown=q?all.filter(r=>r.name.toLowerCase().includes(q)):all;
+    count.textContent=shown.length+' of '+all.length+' tools';
+    host.replaceChildren(dataTable({id:r=>r.t,label:r=>r.name,rows:shown,cols,sort:st.sort.tools,open:st.open.tools,redraw:draw,
+      expand:r=>{
+        const us=[...(S.toolUsers.get(r.t)||[])].map(([u,b])=>({u,e:S.callers.get(u).estTool.get(r.t)||0,b})).sort((a,b)=>b.e-a.e);
+        return h('div',null,h('div',{class:'note',style:'margin:0 0 8px',text:'Top users of '+r.name+' (estimated calls, masked emails) · '+us.length+' user'+(us.length===1?'':'s')+' in range'}),
+          ranked(us.slice(0,8).map(x=>({label:D.callers[x.u][0],value:x.e})),{fmtv:v=>fmt(v)}),
+          us.length>8?h('div',{class:'rk-more',text:'+ '+(us.length-8)+' more users'}):null);
+      }}));
+  };
+  inp.addEventListener('input',()=>{st.q.tools=inp.value;draw();});
+  root.append(card('Tools',R.label+' ('+rangeText(R)+') · click ▸ to see who uses a tool',
+    h('button',{class:'ghost',type:'button',onclick:()=>download('mcp_tools.csv',csvOf(cols.map(c=>({label:c.label,val:c.key==='first'||c.key==='last'?r=>D.days[c.val(r)]:c.val})),shown))},'Download CSV'),
+    h('div',{class:'toolbar'},inp,h('div',{class:'sp'},count)),host,
+    h('div',{class:'note',text:'Tool calls are exact. “Users (est.)” counts distinct masked-email users whose calls were attributed to the tool.'})));
+  draw();
+}
+
+function renderUsers(root){
+  const R=cur(),S=compute(R.lo,R.hi);
+  const host=h('div'),count=h('span'),sumEl=h('div',{class:'note',style:'margin:0 0 10px'}),inp=h('input',{type:'search',placeholder:'Search users or user id…','aria-label':'Search users',value:st.q.users});
+  const toolbar=h('div',{class:'toolbar'},seg([['callers','Tool callers (est.)'],['auth','All authenticated']],st.usersView,k=>{st.usersView=k;render();},'User view'),
+    seg([['all','All users'],['int','Internal'],['ext','External']],st.aud,k=>{st.aud=k;render();},'Audience'),inp,h('div',{class:'sp'},count));
+  const audOk=int=>st.aud==='all'||(st.aud==='int'?!!int:!int);
+  let shown=[],cols=[],csvName='';
+  const draw=()=>{
+    const q=st.q.users.trim().toLowerCase();
+    if(st.usersView==='callers'){
+      csvName='mcp_tool_callers.csv';
+      const all=[...S.callers].filter(([u])=>audOk(D.callers[u][1])).map(([u,o])=>{let top=-1,tv=-1;o.estTool.forEach((e,t)=>{if(e>tv){tv=e;top=t;}});
+        return{u,name:D.callers[u][0],internal:D.callers[u][1],est:o.est,backend:o.backend,tools:o.tools.size,days:o.days.size,first:callerFL.f[u],last:callerFL.l[u],top:D.tools[top],o};});
+      shown=q?all.filter(r=>(r.name+' '+r.top).toLowerCase().includes(q)):all;
+      const e=all.map(r=>r.est).sort((a,b)=>b-a),tot=e.reduce((a,b)=>a+b,0),k=Math.max(1,Math.floor(e.length*0.1));
+      sumEl.textContent=all.length?fmt(all.length)+' users · ~'+fmt(tot)+' attributed calls · top 10% ('+k+' users) = '+pct(e.slice(0,k).reduce((a,b)=>a+b,0)/Math.max(tot,1)*100,0)+' of calls · median '+fmt(e[Math.floor(e.length/2)]||0)+' calls/user'+(S.unattr>0.5?' · '+fmt(S.unattr)+(Math.round(S.unattr)===1?' call':' calls')+' unattributed':''):'';
+      cols=[{key:'name',label:'User (masked email)',val:r=>r.name,cell:r=>h('span',null,r.name,r.internal?h('span',{class:'pill',text:'Internal'}):null)},
+        {key:'est',label:'Est. tool calls',num:true,bar:true,val:r=>r.est},
+        {key:'backend',label:'Backend calls',num:true,val:r=>r.backend},
+        {key:'tools',label:'Tools',num:true,val:r=>r.tools},
+        {key:'days',label:'Active days',num:true,val:r=>r.days},
+        {key:'first',label:'First seen',num:true,val:r=>r.first,fmt:v=>fmtDay(v)},
+        {key:'last',label:'Last active',num:true,val:r=>r.last,fmt:v=>fmtDay(v)},
+        {key:'top',label:'Top tool',val:r=>r.top,cell:r=>monoName(r.top)}];
+      host.replaceChildren(dataTable({id:r=>r.u,label:r=>r.name,rows:shown,cols,sort:st.sort.callers,open:st.open.callers,redraw:draw,
+        expand:r=>{const ts=[...r.o.estTool].sort((a,b)=>b[1]-a[1]);
+          return h('div',null,h('div',{class:'note',style:'margin:0 0 8px',text:'Estimated calls by tool · '+ts.length+' tool'+(ts.length===1?'':'s')}),
+            ranked(ts.slice(0,10).map(([t,v])=>({label:D.tools[t],value:v})),{}),ts.length>10?h('div',{class:'rk-more',text:'+ '+(ts.length-10)+' more tools'}):null);}}));
+    }else{
+      csvName='mcp_authenticated_users.csv';
+      const all=[...S.authU].filter(([u])=>audOk(D.auth[u][2])).map(([u,o])=>({u,id:D.auth[u][0],name:D.auth[u][1],internal:D.auth[u][2],reqs:o.reqs,days:o.days.size,first:authFL.f[u],last:authFL.l[u]}));
+      shown=q?all.filter(r=>(r.name+' '+r.id).toLowerCase().includes(q)):all;
+      const ni=all.filter(r=>r.internal).length;
+      sumEl.textContent=fmt(all.length)+' authenticated users ('+ni+' internal · '+(all.length-ni)+' external). Counts anyone who authenticated, including people who connected without calling a tool.';
+      cols=[{key:'id',label:'User id',num:true,val:r=>r.id,fmt:v=>String(v)},
+        {key:'name',label:'User (masked email)',val:r=>r.name,cell:r=>h('span',null,r.name,r.internal?h('span',{class:'pill',text:'Internal'}):null)},
+        {key:'reqs',label:'Authenticated requests',num:true,bar:true,val:r=>r.reqs},
+        {key:'days',label:'Active days',num:true,val:r=>r.days},
+        {key:'first',label:'First seen',num:true,val:r=>r.first,fmt:v=>fmtDay(v)},
+        {key:'last',label:'Last active',num:true,val:r=>r.last,fmt:v=>fmtDay(v)}];
+      host.replaceChildren(dataTable({id:r=>r.u,label:r=>r.name,rows:shown,cols,sort:st.sort.auth,open:st.open.auth,redraw:draw}));
+    }
+    count.textContent=shown.length+' rows';
+  };
+  inp.addEventListener('input',()=>{st.q.users=inp.value;draw();});
+  const dl=h('button',{class:'ghost',type:'button',onclick:()=>download(csvName,csvOf(cols.map(c=>({label:c.label,val:c.key==='first'||c.key==='last'?r=>D.days[c.val(r)]:c.val})),shown))},'Download CSV');
+  root.append(card('Users',R.label+' ('+rangeText(R)+')',dl,toolbar,sumEl,host,
+    h('div',{class:'note',text:'Emails are masked at ingestion, so users are keyed by masked email (tool callers) or numeric user id (authenticated). The two views cannot be joined row-by-row. Per-user tool calls are estimates: each tool’s exact call total is split across users in proportion to their backend calls for that tool. “Internal” = a Birdeye domain.'})));
+  draw();
+}
+
+
+const acctLabel=a=>String(D.acct[a][0])+(D.acct[a][1]?' · '+D.acct[a][1]:'');
+function renderAccounts(root){
+  const R=cur(),S=compute(R.lo,R.hi);
+  const host=h('div'),count=h('span'),inp=h('input',{type:'search',placeholder:'Search business id, name, user…','aria-label':'Search accounts',value:st.q.accts});
+  const all=[...S.acct].map(([a,o])=>{let tu=-1,tv=-1;o.users.forEach((v,u)=>{if(v>tv){tv=v;tu=u;}});
+    return{a,id:D.acct[a][0],name:D.acct[a][1],bns:o.bns.size,users:o.users.size,reqs:o.reqs,days:o.days.size,first:acctFL.f[a],last:acctFL.l[a],top:tu>=0?D.auth[tu][1]:'',o};});
+  const cols=[{key:'id',label:'Business id (account)',num:true,val:r=>r.id,fmt:v=>String(v)},
+    ...(NAMED?[{key:'name',label:'Business name',val:r=>r.name||'—'}]:[]),
+    {key:'bns',label:'Business numbers',num:true,val:r=>r.bns},
+    {key:'users',label:'Users',num:true,val:r=>r.users},
+    {key:'reqs',label:'Authenticated requests',num:true,bar:true,val:r=>r.reqs},
+    {key:'days',label:'Active days',num:true,val:r=>r.days},
+    {key:'first',label:'First seen',num:true,val:r=>r.first,fmt:v=>fmtDay(v)},
+    {key:'last',label:'Last active',num:true,val:r=>r.last,fmt:v=>fmtDay(v)},
+    {key:'top',label:'Most active user',val:r=>r.top}];
+  let shown=all;
+  const sumEl=h('div',{class:'note',style:'margin:0 0 10px'});
+  const draw=()=>{
+    const q=st.q.accts.trim().toLowerCase();
+    shown=q?all.filter(r=>(r.id+' '+r.name+' '+[...r.o.users.keys()].map(u=>D.auth[u][0]+' '+D.auth[u][1]).join(' ')).toLowerCase().includes(q)):all;
+    count.textContent=shown.length+' of '+all.length+' accounts';
+    const multi=all.filter(r=>r.users>1).length;
+    sumEl.textContent=fmt(all.length)+' accounts · '+fmt(S.bnSeen.size)+' business numbers · '+fmt(S.authU.size)+' users · '+fmt(all.reduce((s,r)=>s+r.reqs,0))+' authenticated requests · '+multi+' account'+(multi===1?'':'s')+' with more than one user';
+    host.replaceChildren(dataTable({id:r=>r.a,label:r=>'account '+r.id,rows:shown,cols,sort:st.sort.accts,open:st.open.accts,redraw:draw,
+      expand:r=>{
+        const us=[...r.o.users].sort((x,y)=>y[1]-x[1]);
+        const bs=[...r.o.bns].sort((x,y)=>y[1]-x[1]);
+        return h('div',null,
+          h('div',{class:'note',style:'margin:0 0 6px',text:'Users in account '+r.id+' · '+us.length}),
+          h('table',{class:'mini'},h('thead',null,h('tr',null,['User id','User (masked email)','Requests','Share of account'].map(t=>h('th',{text:t})))),
+            h('tbody',null,us.map(([u,v])=>h('tr',null,h('td',{class:'num',text:String(D.auth[u][0])}),h('td',null,D.auth[u][1],D.auth[u][2]?h('span',{class:'pill',text:'Internal'}):null),h('td',{class:'num',text:fmt(v)}),h('td',{class:'num',text:pct(v/r.reqs*100)}))))),
+          bs.length?h('div',{class:'note',style:'margin:12px 0 6px',text:'Business numbers (locations) · '+bs.length}):null,
+          bs.length?h('table',{class:'mini'},h('thead',null,h('tr',null,['Business number','Requests'].map(t=>h('th',{text:t})))),
+            h('tbody',null,bs.map(([b,v])=>h('tr',null,h('td',{class:'mono',text:String(D.bns[b][0])}),h('td',{class:'num',text:fmt(v)}))))):null);
+      }}));
+  };
+  inp.addEventListener('input',()=>{st.q.accts=inp.value;draw();});
+  const pairCsv=()=>{const rows=[];shown.forEach(r=>r.o.users.forEach((v,u)=>rows.push({id:r.id,name:r.name,uid:D.auth[u][0],em:D.auth[u][1],v,share:v/r.reqs*100})));
+    download('mcp_account_users.csv',csvOf([{label:'Business id',val:x=>x.id},...(NAMED?[{label:'Business name',val:x=>x.name}]:[]),{label:'User id',val:x=>x.uid},{label:'User (masked email)',val:x=>x.em},{label:'Authenticated requests',val:x=>x.v},{label:'Share of account %',val:x=>x.share.toFixed(1)}],rows));};
+  root.append(card('Accounts',R.label+' ('+rangeText(R)+') · click ▸ to see an account’s users and business numbers',
+    h('div',{style:'display:flex;gap:8px'},
+      h('button',{class:'ghost',type:'button',onclick:()=>download('mcp_accounts.csv',csvOf(cols.map(c=>({label:c.label,val:c.key==='first'||c.key==='last'?r=>D.days[c.val(r)]:c.val})),shown))},'Download CSV'),
+      h('button',{class:'ghost',type:'button',onclick:pairCsv},'Account × user CSV')),
+    h('div',{class:'toolbar'},inp,h('div',{class:'sp'},count)),sumEl,host,
+    h('div',{class:'note',text:'Account = business id (the short routing id on the auth log line). Business number = a location under the account, logged from Sep 25, 2026. Frequency = authenticated requests (“Token validated” log lines) and active days — not tool calls, because the tool-call log carries no account or user id.'+(NAMED?'':' Business names are not in the logs, so the column is hidden.')})));
+  draw();
+}
+
+function renderMethod(root){
+  const li=t=>h('li',{text:t});
+  root.append(h('section',{class:'card method'},h('h2',{text:'Source, window and definitions'}),
+    h('h3',{text:'Source'}),h('p',{text:'Coralogix account cx498 · application report-pulse-service-python (ReportPulse MCP, prod-workload). One log line per tools/call request.'}),
+    h('h3',{text:'Window'}),h('p',{text:'Queried '+D.days[0]+' → '+D.days[ND-1]+' (UTC days, inclusive) in 7-day chunks (TIER_ARCHIVE), generated '+D.generated+'. Every chunk was checked against an independent control count before this report was built.'+(D.partialLast?' The last day is partial.':'')}),
+    h('h3',{text:'Scope'}),h('p',{text:D.scopeText+'.'}),
+    h('h3',{text:'What is exact, and what is estimated'}),
+    h('ul',null,li('Exact: tool calls (totals, trend, per tool, per agent) — counts of request log lines; all four views reconcile to the same total.'),
+      li('Authenticated users: distinct numeric user id from “Token validated” log lines. Includes anyone who authenticated, with or without a tool call.'),
+      li('Estimated: per-user tool calls and “users who called a tool”. The request log has no user id, so backend calls tagged with tool-name + user-email are used to split each tool’s exact total across users. Raw backend calls are '+D.backendRatio+'× the exact total.'),
+      li('Agents: normalised on the x-anthropic-client header, then client name / user-agent. Session ids are only reported from '+fmtDay(firstSess)+', so session counts cover that period only.')),
+    h('h3',{text:'Caveats'}),
+    h('ul',null,li('Emails are masked at ingestion; similar masked emails can merge, so “users who called a tool” is a lower bound.'),
+      li('Not covered: the EU MCP (Birdeye_EU_MCP) is not in this Coralogix account or key. Other Birdeye MCP servers, if any, are not included.'),
+      li('Accounts: business id from the “Token validated” line, logged from Sep 9, 2026; business numbers from Sep 25, 2026. Business names are shown only if they appear in the logs.')),
+    h('p',{class:'warn',text:'Security note: the MCP request log writes the full authorization header, so bearer tokens are stored in Coralogix. They were not read or extracted for this report. Recommend raising with the ReportPulse owners.'}),
+    h('p',{class:'warn',text:'Handling: emails are masked, but domains still identify customer businesses. Keep this report internal.'})));
+  const qs=h('section',{class:'card method'},h('h2',{text:'DataPrime queries'}),h('p',{class:'note',text:'Run these in Coralogix Explore (DataPrime). Each was run per 7-day chunk with startDate/endDate set to the chunk.'}));
+  D.queries.forEach(q=>{
+    const pre=h('pre',{class:'q',text:q.q});
+    qs.append(h('div',{class:'qh'},h('span',{text:q.name}),h('button',{class:'ghost',type:'button',onclick:ev=>{const b=ev.currentTarget;const done=()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1200);};
+      if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(q.q).then(done,()=>{});else{const ta=h('textarea');ta.value=q.q;document.body.append(ta);ta.select();try{document.execCommand('copy');done();}catch(e){}ta.remove();}},text:'Copy'})),pre);
+  });
+  root.append(qs);
+}
+
+/* ---------- shell ---------- */
+const redraws=[];
+function go(tab){st.tab=tab;history.replaceState(null,'','#'+tab);render();window.scrollTo(0,0);}
+function render(){
+  redraws.length=0;tipHide();
+  document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===st.tab)));
+  const F=$('#filters');F.replaceChildren();
+  if(st.tab!=='method'){
+    const R=cur();
+    F.append(h('div',{class:'grp'},h('span',{class:'lbl',text:'Date range'}),seg(RANGES.map(r=>[r[0],r[1]]),st.range,k=>{st.range=k;render();},'Date range')));
+    if(st.tab==='overview'||st.tab==='agents')F.append(h('div',{class:'grp'},h('span',{class:'lbl',text:'Granularity'}),seg([['week','Weekly'],['day','Daily']],st.gran,k=>{st.gran=k;render();},'Granularity')));
+    F.append(h('div',{class:'span',text:rangeText(R)+' · '+R.n+' days'}));
+  }
+  const root=h('div');
+  if(D.scoped||D.notes.length)root.append(h('div',{class:'scope'},D.scoped?h('div',null,h('b',{text:'Scope: '}),D.scopeText+'. ',h('span',{text:'Accounts and authenticated users are filtered to this scope; tool calls, tools, AI agents and the per-user tool-call estimates cover all users (the tool-call log has no account or user id).'})):null,...D.notes.map(n=>h('div',{text:n}))));
+  ({overview:renderOverview,accounts:renderAccounts,agents:renderAgents,tools:renderTools,users:renderUsers,method:renderMethod})[st.tab](root);
+  $('#view').replaceChildren(root);
+}
+$('#tabs').append(...TABS.map(([k,t])=>h('button',{type:'button',role:'tab','data-tab':k,onclick:()=>go(k),text:t})));
+document.title=D.title;$('h1').textContent=D.title;
+$('#sub').textContent='Coralogix cx498 · report-pulse-service-python (prod) · '+fmtLong(0)+' → '+fmtLong(ND-1)+' (UTC) · '+D.scopeText+' · generated '+D.generated;
+$('#foot').textContent='Emails are masked at ingestion; domains still identify customer businesses — internal use only. '+(D.partialLast?'The last day is partial. ':'')+'Per-user tool calls are estimates (see Method).';
+const THEMES=['auto','light','dark'];let th='auto';try{th=localStorage.getItem('rp-theme')||'auto';}catch(e){}
+const applyTheme=()=>{if(th==='auto')document.documentElement.removeAttribute('data-theme');else document.documentElement.setAttribute('data-theme',th);$('#theme').textContent='Theme: '+th;};
+$('#theme').addEventListener('click',()=>{th=THEMES[(THEMES.indexOf(th)+1)%3];try{localStorage.setItem('rp-theme',th);}catch(e){}applyTheme();});
+applyTheme();
+const hash=(location.hash||'').slice(1);if(TABS.some(t=>t[0]===hash))st.tab=hash;
+window.addEventListener('hashchange',()=>{const t=(location.hash||'').slice(1);if(TABS.some(x=>x[0]===t)&&t!==st.tab){st.tab=t;render();}});
+let rt;window.addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>redraws.forEach(f=>f()),150);});
+render();
+})();
+</script>
+</body>
+</html>

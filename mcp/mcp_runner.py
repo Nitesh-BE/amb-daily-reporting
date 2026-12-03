@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Generate the ReportPulse MCP usage report and deliver it to Slack.
+
+Started by .github/workflows/mcp-report.yml (dispatched by the Cloudflare Worker when someone submits
+the "MCP usage report" form in Slack). Streams progress into one live-updating Slack message, then
+posts the summary with the HTML dashboard attached.
+
+Inputs (env): MCP_START, MCP_END (YYYY-MM-DD, UTC), MCP_LABEL, MCP_BIZ, MCP_USERS ("" = all),
+MCP_TOP_USERS (0 = keep users out of the Slack message), MCP_REQUESTER (Slack user id),
+SLACK_BOT_TOKEN, SLACK_CHANNEL_ID, CORALOGIX_API_KEY, CORALOGIX_BASE_URL.
+"""
+import os
+import sys
+import threading
+import time
+import traceback
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import mcp_report  # noqa: E402
+from slack_client import Slack  # noqa: E402
+
+UPDATE_EVERY = 4.0
+
+
+def fmt(n):
+    return f"{int(round(n)):,}"
+
+
+def main():
+    env = os.environ.get
+    start, end = env("MCP_START", ""), env("MCP_END") or env("MCP_START", "")
+    label = env("MCP_LABEL") or (start if start == end else f"{start} → {end}")
+    requester = env("MCP_REQUESTER", "")
+    top_users = int(env("MCP_TOP_USERS") or 0)
+    slack = Slack({"bot_token": env("SLACK_BOT_TOKEN", ""), "channel_id": env("SLACK_CHANNEL_ID", "")})
+
+    try:
+        biz = mcp_report.parse_ids(env("MCP_BIZ"), "Business id")
+        users = mcp_report.parse_ids(env("MCP_USERS"), "User id")
+    except ValueError as e:
+        slack.post(f"❌ **MCP usage report** — {e}")
+        return 1
+    scope = mcp_report.scope_text(biz, users)
+    who = f" · requested by <@{requester}>" if requester else ""
+    window = start if start == end else f"{start} → {end}"
+    header = f"📊 **MCP usage report** — {label} ({window}, UTC) · {scope}{who}"
+    post_id = slack.post(header + "\n\n_querying Coralogix…_")
+
+    state = {"done": 0, "total": 1, "last": 0.0}
+    lock = threading.Lock()
+
+    def progress(i, n, job):
+        with lock:
+            state["done"], state["total"] = i, n
+            if time.time() - state["last"] < UPDATE_EVERY and i < n:
+                return
+            state["last"] = time.time()
+        filled = round(12 * i / n)
+        try:
+            slack.update(post_id, f"{header}\n\n{'▰' * filled}{'▱' * (12 - filled)}  {i}/{n} queries · _{job[0]} {job[1]}…_")
+        except Exception:
+            pass
+
+    try:
+        html, model, problems = mcp_report.generate(
+            start, end, biz, users, label, cache_dir=env("MCP_CACHE_DIR", ".mcp_usage_cache"), progress=progress)
+    except Exception as e:
+        traceback.print_exc()
+        slack.update(post_id, f"{header}\n\n❌ **Failed** — {str(e)[:300]}")
+        return 1
+
+    if problems:
+        slack.update(post_id, f"{header}\n\n⚠️ **Not posted** — the numbers did not match Coralogix's control counts, "
+                              f"so the report could be incomplete. Try again in a few minutes.\n```\n" + "\n".join(problems[:8]) + "\n```")
+        return 2
+
+    days = model["days"]
+    out = os.path.join(os.environ.get("RUNNER_TEMP", "/tmp"), f"ReportPulse_MCP_usage_{days[0]}_{days[-1]}.html")
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(html)
+
+    s = mcp_report.summary(model, top_users)
+    lines = [f"✅ **ReportPulse MCP usage — {label}** ({days[0]}" + ("" if len(days) == 1 else f" → {days[-1]}") + ", UTC)",
+             f"🔎 Scope: {scope}{who}", "",
+             f"🛠️ **{fmt(s['calls'])}** tool calls _(all users, exact)_",
+             f"🏢 **{fmt(s['accounts'])}** accounts · 📍 {fmt(s['bns'])} business numbers · "
+             f"👤 **{fmt(s['users'])}** users ({s['internal']} internal) · {fmt(s['requests'])} authenticated requests"]
+    if s["top_accounts"]:
+        lines.append("🔺 Top accounts: " + ", ".join(f"{a} ({fmt(n)})" for a, n in s["top_accounts"]))
+    if s["top_users"]:
+        lines.append("👥 Top users (masked): " + ", ".join(f"{u} ({fmt(n)})" for u, n in s["top_users"]))
+    if s["top_tools"]:
+        lines.append("🧰 Top tools: " + ", ".join(f"{t} ({fmt(n)})" for t, n in s["top_tools"]))
+    if s["top_agents"]:
+        lines.append("🤖 Agents: " + ", ".join(f"{a} ({fmt(n)})" for a, n in s["top_agents"]))
+    lines += ["", "📎 Full interactive report attached — download and open in a browser. Internal use only.",
+              "_Account/user figures are authenticated requests; tool calls cover all users (the tool-call log has no account or user id)._"]
+
+    try:
+        slack.update(post_id, f"{header}\n\n✅ **Done** — uploading report…")
+    except Exception:
+        pass
+    slack.upload(out, text="\n".join(lines), filename=os.path.basename(out))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

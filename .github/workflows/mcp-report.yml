@@ -1,0 +1,80 @@
+name: ReportPulse MCP Usage Report
+
+# On demand only: the Cloudflare Worker dispatches this when someone submits the
+# "MCP usage report" form in #amb-daily-report. Separate from the Ambassador
+# error-report workflows, which are unchanged.
+
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "First day, YYYY-MM-DD (UTC, inclusive)"
+        required: true
+      end:
+        description: "Last day, YYYY-MM-DD (UTC, inclusive)"
+        required: true
+      label:
+        description: "Window name shown in the report, e.g. Last 30 days"
+        required: false
+        default: ""
+      biz:
+        description: "Business id(s), comma-separated (blank = all accounts)"
+        required: false
+        default: ""
+      users:
+        description: "User id(s), comma-separated (blank = all users)"
+        required: false
+        default: ""
+      top_users:
+        description: "How many masked users to list in the Slack message (0 = none)"
+        required: false
+        default: "0"
+      requester:
+        description: "Slack user id of the person who asked"
+        required: false
+        default: ""
+      channel:
+        description: "Slack channel id to post to"
+        required: true
+
+concurrency:
+  # one MCP report at a time; queued requests wait instead of being cancelled
+  group: mcp-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120          # "since launch" is ~130 Coralogix queries on a cold cache
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # completed past weeks never change, so keep them between runs
+      - name: Restore Coralogix chunk cache
+        uses: actions/cache@v4
+        with:
+          path: .mcp_usage_cache
+          key: mcp-usage-cache-${{ github.run_id }}
+          restore-keys: mcp-usage-cache-
+
+      - name: Generate MCP usage report and post to Slack
+        env:
+          CORALOGIX_API_KEY:  ${{ secrets.CORALOGIX_API_KEY }}
+          CORALOGIX_BASE_URL: ${{ secrets.CORALOGIX_BASE_URL }}
+          SLACK_BOT_TOKEN:    ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_CHANNEL_ID:   ${{ github.event.inputs.channel }}
+          MCP_START:          ${{ github.event.inputs.start }}
+          MCP_END:            ${{ github.event.inputs.end }}
+          MCP_LABEL:          ${{ github.event.inputs.label }}
+          MCP_BIZ:            ${{ github.event.inputs.biz }}
+          MCP_USERS:          ${{ github.event.inputs.users }}
+          MCP_TOP_USERS:      ${{ github.event.inputs.top_users }}
+          MCP_REQUESTER:      ${{ github.event.inputs.requester }}
+        run: python mcp/mcp_runner.py
