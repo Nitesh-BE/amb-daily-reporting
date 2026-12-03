@@ -7,12 +7,15 @@ control count, and fills mcp/dashboard_template.html (the sample dashboard + an 
   python3 mcp/mcp_report.py --start 2026-11-01 --end 2026-11-30
   python3 mcp/mcp_report.py --start 2026-11-01 --end 2026-11-30 --biz 950782,261968 --users 163662
 
-Scope filters combine with AND; blank or `all` = no restriction. Account and user filters apply to
-the account / authenticated-user views. Tool calls, tools, agents and the per-user tool-call
-estimates always cover all users: the tool-call log line carries no account or user id.
+Scope filters combine with AND; blank or `all` = no restriction. A filtered report contains only that
+scope: the tool-call line has no account or user id, so each tool call is tied to its sign-in line
+(same pod, same moment: the auth line is written as the request starts, the tool-call line when it
+ends, with its response-time) and, when the token was cached and no sign-in was logged, to the other
+calls of the same agent session. Calls that cannot be tied to anyone are counted and reported, never
+guessed.
 Needs CORALOGIX_API_KEY (+ optional CORALOGIX_BASE_URL). Python 3.9+, standard library only.
 """
-import argparse, collections, datetime as dt, hashlib, json, os, re, sys, time
+import argparse, bisect, collections, datetime as dt, hashlib, json, os, re, sys, time
 import urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -52,7 +55,18 @@ QUERIES = {
     "ctl_calls": CALL + f" | groupby {DAY} as day aggregate count() as n | limit {LIMIT}",
     "ctl_auth": AUTH + f" | groupby {DAY} as day aggregate count() as n | limit {LIMIT}",
 }
-QUERY_NAMES = {"tools": "Calls per tool (exact)", "agents": "AI agents (exact)", "auth": "Accounts and authenticated users",
+POD = "$d.resource.attributes.k8s_pod_name"
+# Raw lines, pulled only for filtered reports (one day per query; split into 6-hour pieces if a day is too big).
+RAW = {
+    "callraw": CALL + f" | choose {DAY} as day, {POD} as pod, $m.timestamp:number as ts, $d['response-time']:number as rt,"
+                      f" $d.request_headers['mcp-name'] as tool, {CI}.name as client, $d.request_headers['x-anthropic-client'] as xac,"
+                      f" $d.request_headers['user-agent'] as ua, $d.request_body.params._meta['com.anthropic/session'] as cs,"
+                      f" $d.request_headers['x-openai-session'] as osess, $d.request_headers['x-openai-subject'] as osub | limit {LIMIT}",
+    "authraw": AUTH + f" | extract $d.message:string into $d.u using regexp(e=/{AUTH_RE}/) | filter $d.u.uid != null"
+                      f" | choose {DAY} as day, {POD} as pod, $m.timestamp:number as ts, $d.u.biz as biz, $d.u.uid as uid,"
+                      f" $d.u.bn as bn, $d.u.bname as bname, $d.u.em as em | limit {LIMIT}",
+}
+QUERY_NAMES = {"callraw": "Tool-call lines (for attribution)", "authraw": "Sign-in lines (for attribution)", "tools": "Calls per tool (exact)", "agents": "AI agents (exact)", "auth": "Accounts and authenticated users",
                "sessions": "Agent sessions", "backend": "User → tool attribution (estimate input)",
                "ctl_calls": "Control: tool calls per day", "ctl_auth": "Control: authenticated lines per day"}
 
@@ -117,22 +131,38 @@ def cx_query(query, start, end, tier, key, base):
     return rows
 
 
-def pull(first, last, tier, key, base, cache_dir=None, workers=2, progress=None):
+def pull(first, last, tier, key, base, cache_dir=None, workers=2, progress=None, raw=False):
     """Every dataset for [first, last] in 7-day chunks; a chunk that hits the row limit is re-run day by day.
+    raw=True adds the per-line datasets (one day per query) used to attribute tool calls for filtered reports.
     Completed past chunks are cached on disk, so repeat runs over the same weeks are fast."""
     today = dt.datetime.now(dt.timezone.utc).date()
     jobs, d = [], first
     while d <= last:
         e = min(d + dt.timedelta(days=6), last)
         jobs += [(name, d, e) for name in QUERIES]; d = e + dt.timedelta(days=1)
+    if raw:
+        d = first
+        while d <= last:
+            jobs += [(name, d, d) for name in RAW]; d += dt.timedelta(days=1)
     done = [0]
 
     def one(name, a, b):
         cf = os.path.join(cache_dir, f"{name}_{a}_{b}.json") if cache_dir and b < today else None
         if cf and os.path.exists(cf):
             with open(cf) as f: return json.load(f)
-        rows = unbust(cx_query(bust(QUERIES[name]), f"{a}T00:00:00Z", f"{b + dt.timedelta(days=1)}T00:00:00Z", tier, key, base))
-        if len(rows) >= LIMIT:
+        if name in RAW:
+            rows = unbust(cx_query(bust(RAW[name]), f"{a}T00:00:00Z", f"{a + dt.timedelta(days=1)}T00:00:00Z", tier, key, base))
+            if len(rows) >= LIMIT:          # a very busy day: four 6-hour pieces
+                rows = []
+                for h in (0, 6, 12, 18):
+                    s0 = dt.datetime.combine(a, dt.time(h), dt.timezone.utc)
+                    part = unbust(cx_query(bust(RAW[name]), s0.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                           (s0 + dt.timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%SZ"), tier, key, base))
+                    if len(part) >= LIMIT: raise QueryError(f"{name} {a} {h:02d}h: {len(part)} rows = query limit")
+                    rows += part
+        else:
+            rows = unbust(cx_query(bust(QUERIES[name]), f"{a}T00:00:00Z", f"{b + dt.timedelta(days=1)}T00:00:00Z", tier, key, base))
+        if name not in RAW and len(rows) >= LIMIT:
             if a == b: raise QueryError(f"{name} {a}: {len(rows)} rows = query limit even for one day")
             rows, x = [], a
             while x <= b:
@@ -148,7 +178,7 @@ def pull(first, last, tier, key, base, cache_dir=None, workers=2, progress=None)
         if progress: progress(done[0], len(jobs), job)
         return job[0], rows
 
-    data = {n: [] for n in QUERIES}
+    data = {n: [] for n in list(QUERIES) + (list(RAW) if raw else [])}
     with ThreadPoolExecutor(workers) as ex:
         for name, rows in ex.map(run, jobs): data[name] += rows
     return data
@@ -172,7 +202,71 @@ def verify(data, last, partial_last):
         if d < USER_IDS_FROM: continue        # older lines carry no user id, by design
         if abs(got.get(d, 0) - raw.get(d, 0)) > (5 if partial_last and d == str(last) else 0):
             bad.append(f"auth {d}: {got.get(d, 0)} vs control {raw.get(d, 0)}")
+    for name, ctl_name in (("callraw", "ctl_calls"), ("authraw", "ctl_auth")):
+        if name not in data: continue
+        got, want = collections.Counter(r["day"] for r in data[name]), per_day(data[ctl_name], "n")
+        for d in sorted(set(want) | set(got)):
+            if name == "authraw" and d < USER_IDS_FROM: continue
+            if abs(got.get(d, 0) - want.get(d, 0)) > (5 if partial_last and d == str(last) else 0):
+                bad.append(f"{name} {d}: {got.get(d, 0)} vs control {want.get(d, 0)}")
     return bad
+
+
+# ----------------------------------------------------------------------------- attribution
+def attribute(calls, auths):
+    """Tie each tool-call line to a signed-in identity. Returns a list parallel to `calls`:
+    (biz, uid, bn, em, how) or None. how = 'direct' | 'session'.
+
+    1. direct: the sign-in line is written on the same pod as the request starts; the tool-call line is
+       written when it ends, with response-time, so start = ts - rt. Each sign-in line goes to the nearest
+       tool call starting within [-100 ms, +600 ms] of it (one-to-one; a call claimed by two different
+       identities is left unmatched).
+    2. session: a cached token logs no sign-in, so the rest of an agent session (Claude session id,
+       OpenAI session / subject) takes the identity of that session's own direct matches: the session's
+       main user, nearest in time (a user may switch business mid-session). A lone direct match that
+       disagrees with a session's clear main user (>= 2/3) is treated as a mis-match and corrected."""
+    start = [c["ts"] / 1e6 - (c.get("rt") or 0) for c in calls]
+    bypod = collections.defaultdict(list)
+    for i, c in enumerate(calls): bypod[c["pod"]].append((start[i], i))
+    for v in bypod.values(): v.sort()
+    keys = {p: [x[0] for x in v] for p, v in bypod.items()}
+    claimed = collections.defaultdict(set)
+    for a in auths:
+        L = bypod.get(a["pod"])
+        if not L: continue
+        t = a["ts"] / 1e6; ks = keys[a["pod"]]
+        i, j = bisect.bisect_left(ks, t - 100), bisect.bisect_right(ks, t + 600)
+        if i < j:
+            _, k = min(L[i:j], key=lambda x: abs(x[0] - t))
+            claimed[k].add((str(a["biz"]), str(a["uid"]), str(a.get("bn") or ""), a.get("em") or ""))
+    direct = {k: next(iter(v)) for k, v in claimed.items() if len(v) == 1}
+
+    skeys = lambda c: [(n, c.get(n)) for n in ("cs", "osess", "osub") if c.get(n)]
+    members = collections.defaultdict(list)          # session key -> [(start, call index)] of direct matches
+    for k in direct:
+        for sk in skeys(calls[k]): members[sk].append((start[k], k))
+    main_user = {}
+    for sk, m in members.items():
+        cnt = collections.Counter(direct[k][1] for _, k in m)
+        u, n = cnt.most_common(1)[0]
+        if n * 3 >= 2 * len(m): main_user[sk] = u
+        m.sort()
+
+    out = [None] * len(calls)
+    for i, c in enumerate(calls):
+        d = direct.get(i)
+        sks = [sk for sk in skeys(c) if sk in members]
+        if d and not any(sk in main_user and main_user[sk] != d[1] for sk in sks):
+            out[i] = d + ("direct",); continue
+        best = None
+        for sk in sks:
+            want = main_user.get(sk)
+            for s0, k in members[sk]:
+                if k == i or (want and direct[k][1] != want): continue
+                gap = abs(s0 - start[i])
+                if best is None or gap < best[0]: best = (gap, k)
+        if best: out[i] = direct[best[1]] + ("session",)
+    return out
 
 
 # ----------------------------------------------------------------------------- model
@@ -199,6 +293,37 @@ def build(data, lo, hi, biz, users, generated, window_label, notes, partial_last
     days = [(lo + dt.timedelta(n)).isoformat() for n in range((hi - lo).days + 1)]
     di = {d: i for i, d in enumerate(days)}
     inwin = lambda r: r["day"] in di
+    scoped = biz is not None or bn is not None or users is not None
+
+    # Filtered report: every tool-call view is rebuilt from the calls tied to the scope (see attribute()).
+    attr = None
+    if scoped and "callraw" in data:
+        calls = [c for c in data["callraw"] if inwin(c)]
+        ids = attribute(calls, [a for a in data["authraw"] if inwin(a)])
+        t_rows, a_rows, s_rows, u_rows, how = (collections.Counter() for _ in range(5))
+        for c, x in zip(calls, ids):
+            if not x: continue
+            b, u, bnum, em, hw = x
+            if biz is not None and int(b) not in biz: continue
+            if bn is not None and (not bnum or int(bnum) not in bn): continue
+            if users is not None and int(u) not in users: continue
+            how[hw] += 1
+            t_rows[(c["day"], c.get("tool"))] += 1
+            a_rows[(c["day"], c.get("client"), c.get("xac"), c.get("ua"))] += 1
+            if c.get("cs"): s_rows[(c["day"], c["cs"])] += 1
+            u_rows[(c["day"], f"{em} · user {u}", c.get("tool"))] += 1
+        data = dict(data)
+        data["tools"] = [{"day": d, "tool": t, "calls": n} for (d, t), n in t_rows.items()]
+        data["agents"] = [{"day": d, "client": cl, "xac": xa, "ua": ua, "calls": n} for (d, cl, xa, ua), n in a_rows.items()]
+        data["sessions"] = [{"day": d, "session": se, "calls": n} for (d, se), n in s_rows.items()]
+        data["backend"] = [{"day": d, "email": e, "tool": t, "backend_calls": n} for (d, e, t), n in u_rows.items()]
+        attr = {"all": len(calls), "tied": sum(1 for x in ids if x), "inScope": sum(how.values()),
+                "direct": how["direct"], "session": how["session"]}
+        lost = attr["all"] - attr["tied"]
+        notes = notes + [f"Tool calls, tools, AI agents, sessions and per-user calls show only the {attr['inScope']:,} tool calls tied to this scope "
+                         f"({attr['direct']:,} matched to their sign-in line, {attr['session']:,} through their agent session). "
+                         + (f"Across all accounts, {lost:,} of {attr['all']:,} tool calls in this window ({lost / attr['all'] * 100:.0f}%) could not be tied to any account "
+                            "(token reused without a new sign-in line and no session id), so some of this scope's calls may be missing." if attr["all"] and lost else "")]
 
     tools, ti = [], {}
     def tid(name):
@@ -237,10 +362,12 @@ def build(data, lo, hi, biz, users, generated, window_label, notes, partial_last
     acct, acct_i, bns, bn_i, auth, auth_i = [], {}, [], {}, [], {}
     acctDay, authDay = collections.Counter(), collections.Counter()
     seen_biz, seen_bn, seen_users = set(), set(), set()
+    any_biz, any_bn, any_users = set(), set(), set()     # active ids, ignoring the other filters
     for r in data["auth"]:
         if not inwin(r): continue
         b, u = int(r["biz"]), int(r["uid"])
         bnum = int(r["bn"]) if r.get("bn") else 0
+        any_biz.add(b); any_bn.add(bnum); any_users.add(u)
         if biz is not None and b not in biz: continue
         if bn is not None and bnum not in bn: continue
         if users is not None and u not in users: continue
@@ -266,8 +393,8 @@ def build(data, lo, hi, biz, users, generated, window_label, notes, partial_last
         outDay[(di[r["day"]], ci[e], tid(r["tool"]))] += r["backend_calls"]
     backend_total = sum(outDay.values())
 
-    scoped = biz is not None or bn is not None or users is not None
-    unmatched = sorted((biz or set()) - seen_biz) + sorted((bn or set()) - seen_bn) + sorted((users or set()) - seen_users)
+    # ids with no activity at all in the window
+    unmatched = sorted((biz or set()) - any_biz) + sorted((bn or set()) - any_bn) + sorted((users or set()) - any_users)
     return {
         "generated": generated, "days": days, "tools": tools,
         "toolDay": [[d, t, c] for (d, t), c in sorted(toolDay.items())],
@@ -279,13 +406,23 @@ def build(data, lo, hi, biz, users, generated, window_label, notes, partial_last
         "acct": acct, "bns": bns,
         "acctDay": [[d, a, u, b, c] for (d, a, u, b), c in sorted(acctDay.items())],
         "callers": callers, "outDay": [[d, u, t, b] for (d, u, t), b in sorted(outDay.items())],
-        "queries": [{"name": QUERY_NAMES[k], "q": v.replace(" | ", "\n| ")} for k, v in QUERIES.items()],
+        "queries": [{"name": QUERY_NAMES[k], "q": v.replace(" | ", "\n| ")} for k, v in {**QUERIES, **(RAW if attr else {})}.items()],
         "title": "ReportPulse MCP — usage " + (f"{days[0]}" if len(days) == 1 else f"{days[0]} → {days[-1]}"),
         "windowLabel": window_label, "scoped": scoped, "scopeText": scope_text(biz, users, bn),
-        "notes": notes + ([f"No activity in this window for: {', '.join(map(str, unmatched))}."] if unmatched else []),
+        "notes": notes + combo_notes(biz, bn, users, any_biz, any_bn, any_users, seen_biz),
         "unmatched": unmatched, "partialLast": partial_last,
         "backendRatio": f"{backend_total / calls_total:.2f}" if calls_total else "—",
+        "attribution": attr,
     }
+
+
+def combo_notes(biz, bn, users, any_biz, any_bn, any_users, seen_biz):
+    out = []
+    dead = sorted((biz or set()) - any_biz) + sorted((bn or set()) - any_bn) + sorted((users or set()) - any_users)
+    if dead: out.append(f"No activity in this window for: {', '.join(map(str, dead))}.")
+    if not seen_biz and sum(x is not None for x in (biz, bn, users)) > 1 and not dead:
+        out.append("Each id has activity on its own, but never together: no requests match this combination of filters.")
+    return out
 
 
 def render(model):
@@ -340,7 +477,8 @@ def generate(start, end, biz=None, users=None, window_label=None, tier="TIER_ARC
         notes.append(f"Business numbers (locations) are only logged from {BN_FROM}" +
                      ("; the business-number filter cannot match requests before then." if bn is not None else "."))
 
-    data = pull(first, last, tier, key, base, cache_dir or None, progress=progress)
+    scoped = biz is not None or bn is not None or users is not None
+    data = pull(first, last, tier, key, base, cache_dir or None, progress=progress, raw=scoped)
     problems = verify(data, last, partial_last) if verify_counts else []
 
     # "since launch": start the charts at the first day with any traffic

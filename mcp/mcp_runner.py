@@ -107,11 +107,12 @@ def main():
     s = mcp_report.summary(model, top_users)
     lines = [f"✅ **ReportPulse MCP usage — {label}** ({days[0]}" + ("" if len(days) == 1 else f" → {days[-1]}") + ", UTC)",
              f"🔎 Scope: {scope}{who}", "",
-             f"🛠️ **{fmt(s['calls'])}** tool calls _(all users, exact)_",
+             f"🛠️ **{count(s['calls'], 'tool call')}**" + (" _(tied to this scope)_" if model.get("attribution") else " _(all users, exact)_"),
              f"🏢 **{count(s['accounts'], 'account')}** · 📍 {count(s['bns'], 'business number')} · "
              f"👤 **{count(s['users'], 'user')}** ({s['internal']} internal) · {count(s['requests'], 'authenticated request')}"]
     if model.get("unmatched"):
         lines.append("⚠️ No activity in this window for: " + ", ".join(map(str, model["unmatched"])))
+    lines += ["⚠️ " + n for n in model["notes"] if n.startswith("Each id has activity on its own")]
     if s["top_accounts"]:
         lines.append("🔺 Top accounts: " + ", ".join(f"{a} ({fmt(n)})" for a, n in s["top_accounts"]))
     if s["top_users"]:
@@ -120,8 +121,16 @@ def main():
         lines.append("🧰 Top tools: " + ", ".join(f"`{t}` ({fmt(n)})" for t, n in s["top_tools"]))
     if s["top_agents"]:
         lines.append("🤖 Agents: " + ", ".join(f"{a} ({fmt(n)})" for a, n in s["top_agents"]))
-    lines += ["", "📎 Full interactive report attached — download and open in a browser. Internal use only.",
-              "_Account/user figures are authenticated requests; tool calls cover all users (the tool-call log has no account or user id)._"]
+    a = model.get("attribution")
+    lines += ["", "📎 Full interactive report attached — download and open in a browser. Internal use only."]
+    if a:
+        lost = a["all"] - a["tied"]
+        lines.append(f"_Everything above is limited to this scope. Tool calls are tied to accounts/users through their sign-in line "
+                     f"({fmt(a['direct'])}) or agent session ({fmt(a['session'])})"
+                     + (f"; across all accounts {fmt(lost)} of {fmt(a['all'])} calls in this window ({lost / a['all'] * 100:.0f}%) "
+                        f"could not be tied to anyone, so this scope may be missing a few._" if lost and a["all"] else "._"))
+    else:
+        lines.append("_All accounts and users. Per-user tool calls in the dashboard are estimates (the tool-call log has no user id)._")
 
     try:
         slack.update(post_id, f"{header}\n\n▰▰▰▰  ✅ **Done** — report posted below.")

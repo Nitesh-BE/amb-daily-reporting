@@ -430,10 +430,10 @@ function renderOverview(root){
   let aInt=0;S.authU.forEach((o,u)=>{if(D.auth[u][2])aInt++;});
   const ident=[...S.agent.keys()].filter(a=>D.agents[a].ident).length,unid=S.agent.size-ident;
   root.append(h('div',{class:'tiles'},
-    tile('Tool calls',fmt(S.calls),D.scoped?'all users · exact':null,P?deltaEl(S.calls,P.calls,R.n):null),
+    tile('Tool calls',fmt(S.calls),D.attribution?'tied to this scope':null,P?deltaEl(S.calls,P.calls,R.n):null),
     tile('Accounts',fmt(S.acct.size),fmt(S.bnSeen.size)+' business number'+(S.bnSeen.size===1?'':'s'),P?deltaEl(S.acct.size,P.acct.size,R.n):null),
     tile('Authenticated users',fmt(S.authU.size),aInt+' internal · '+(S.authU.size-aInt)+' external',P?deltaEl(S.authU.size,P.authU.size,R.n):null),
-    tile('Users who called a tool',fmt(S.callers.size),'estimated · from masked emails'+(D.scoped?' · all users':''),P?deltaEl(S.callers.size,P.callers.size,R.n):null),
+    tile('Users who called a tool',fmt(S.callers.size),D.attribution?'in this scope · tied to sign-in':'estimated · from masked emails',P?deltaEl(S.callers.size,P.callers.size,R.n):null),
     tile('AI agents',String(ident),unid?'identified clients · +'+unid+' unidentified':'identified clients'),
     tile('Tools used',String(S.tool.size),'of '+EVER_USED+' used in this report'),
     tile('Agent sessions',R.hi<firstSess||!D.sessions.length?'—':fmt(S.sess.size),D.sessions.length?(firstSess>0?'tracked from '+fmtDay(firstSess)+' only':'distinct agent sessions'):'none in window')));
@@ -448,7 +448,7 @@ function renderOverview(root){
   const oaFirst=Math.min(ND,...D.agents.map((a,i)=>a.group==='OpenAI'?agentFL.f[i]:ND));
   items.push(['Non-Anthropic clients',h('span',null,h('b',{text:pct(oa/S.calls*100)}),' of calls come from OpenAI clients (first seen '+fmtDay(oaFirst)+').')]);
   const est=[...S.callers.values()].map(o=>o.est).sort((a,b)=>b-a),tot=est.reduce((a,b)=>a+b,0);
-  if(est.length){const k=Math.max(1,Math.floor(est.length*0.1));items.push(['Concentration',h('span',null,'The top 10% of tool-calling users (',h('b',{text:String(k)}),') make ',h('b',{text:pct(est.slice(0,k).reduce((a,b)=>a+b,0)/tot*100,0)}),' of calls (estimated).')]);}
+  if(est.length){const k=Math.max(1,Math.floor(est.length*0.1));items.push(['Concentration',h('span',null,'The top 10% of tool-calling users (',h('b',{text:String(k)}),') make ',h('b',{text:pct(est.slice(0,k).reduce((a,b)=>a+b,0)/tot*100,0)}),' of calls'+(D.attribution?'.':' (estimated).'))]);}
   root.append(h('div',{class:'hl-strip'},items.map(([k,v])=>h('div',{class:'hl-item'},h('span',{class:'k',text:k}),v))));
   // usage over time
   const bs=buckets(R.lo,R.hi,st.gran),ms=bs.map(bucketMetrics);
@@ -624,7 +624,7 @@ function renderUsers(root){
   inp.addEventListener('input',()=>{st.q.users=inp.value;draw();});
   const dl=h('button',{class:'ghost',type:'button',onclick:()=>download(csvName,csvOf(cols.map(c=>({label:c.label,val:c.key==='first'||c.key==='last'?r=>D.days[c.val(r)]:c.val})),shown))},'Download CSV');
   root.append(card('Users',R.label+' ('+rangeText(R)+')',dl,toolbar,sumEl,host,
-    h('div',{class:'note',text:'Emails are masked at ingestion, so users are keyed by masked email (tool callers) or numeric user id (authenticated). The two views cannot be joined row-by-row. Per-user tool calls are estimates: each tool’s exact call total is split across users in proportion to their backend calls for that tool. “Internal” = a Birdeye domain.'})));
+    h('div',{class:'note',text:D.attribution?'Filtered report: tool callers are the signed-in users of this scope (masked email · user id); their tool calls are counted, not estimated, from the calls tied to their sign-in. “Internal” = a Birdeye domain.':'Emails are masked at ingestion, so users are keyed by masked email (tool callers) or numeric user id (authenticated). The two views cannot be joined row-by-row. Per-user tool calls are estimates: each tool’s exact call total is split across users in proportion to their backend calls for that tool. “Internal” = a Birdeye domain.'})));
   draw();
 }
 
@@ -684,9 +684,9 @@ function renderMethod(root){
     h('h3',{text:'Window'}),h('p',{text:'Queried '+D.days[0]+' → '+D.days[ND-1]+' (UTC days, inclusive) in 7-day chunks (TIER_ARCHIVE), generated '+D.generated+'. Every chunk was checked against an independent control count before this report was built.'+(D.partialLast?' The last day is partial.':'')}),
     h('h3',{text:'Scope'}),h('p',{text:D.scopeText+'.'}),
     h('h3',{text:'What is exact, and what is estimated'}),
-    h('ul',null,li('Exact: tool calls (totals, trend, per tool, per agent) — counts of request log lines; all four views reconcile to the same total.'),
+    h('ul',null,...(D.attribution?[li('Filtered report: the tool-call log line has no account or user id, so each tool call was tied to its “Token validated” sign-in line (same pod, same moment — the sign-in is logged as the request starts, the tool call when it ends, with its response time), or — when the token was reused without a new sign-in line — to the other calls of the same agent session. Every tool-call view shows only calls tied to this scope: '+fmt(D.attribution.inScope)+' ('+fmt(D.attribution.direct)+' by sign-in, '+fmt(D.attribution.session)+' by session). Across all accounts, '+fmt(D.attribution.all-D.attribution.tied)+' of '+fmt(D.attribution.all)+' calls in the window could not be tied to anyone and are in no filtered report.')]:[]),li((D.attribution?'Exact counts of the tied calls':'Exact')+': tool calls (totals, trend, per tool, per agent) — counts of request log lines; all four views reconcile to the same total.'),
       li('Authenticated users: distinct numeric user id from “Token validated” log lines. Includes anyone who authenticated, with or without a tool call.'),
-      li('Estimated: per-user tool calls and “users who called a tool”. The request log has no user id, so backend calls tagged with tool-name + user-email are used to split each tool’s exact total across users. Raw backend calls are '+D.backendRatio+'× the exact total.'),
+      D.attribution?li('Per-user tool calls: counted from the tied calls (not estimated) in a filtered report.'):li('Estimated: per-user tool calls and “users who called a tool”. The request log has no user id, so backend calls tagged with tool-name + user-email are used to split each tool’s exact total across users. Raw backend calls are '+D.backendRatio+'× the exact total.'),
       li('Agents: normalised on the x-anthropic-client header, then client name / user-agent. Session ids are only reported from '+fmtDay(firstSess)+', so session counts cover that period only.')),
     h('h3',{text:'Caveats'}),
     h('ul',null,li('Emails are masked at ingestion; similar masked emails can merge, so “users who called a tool” is a lower bound.'),
@@ -717,14 +717,14 @@ function render(){
     F.append(h('div',{class:'span',text:rangeText(R)+' · '+R.n+' days'}));
   }
   const root=h('div');
-  if(D.scoped||D.notes.length)root.append(h('div',{class:'scope'},D.scoped?h('div',null,h('b',{text:'Scope: '}),D.scopeText+'. ',h('span',{text:'Accounts and authenticated users are filtered to this scope; tool calls, tools, AI agents and the per-user tool-call estimates cover all users (the tool-call log has no account or user id).'})):null,...D.notes.map(n=>h('div',{text:n}))));
+  if(D.scoped||D.notes.length)root.append(h('div',{class:'scope'},D.scoped?h('div',null,h('b',{text:'Scope: '}),D.scopeText+'. ',h('span',{text:'Everything in this report — accounts, users, tool calls, tools, AI agents and sessions — is limited to this scope.'})):null,...D.notes.map(n=>h('div',{text:n}))));
   ({overview:renderOverview,accounts:renderAccounts,agents:renderAgents,tools:renderTools,users:renderUsers,method:renderMethod})[st.tab](root);
   $('#view').replaceChildren(root);
 }
 $('#tabs').append(...TABS.map(([k,t])=>h('button',{type:'button',role:'tab','data-tab':k,onclick:()=>go(k),text:t})));
 document.title=D.title;$('h1').textContent=D.title;
 $('#sub').textContent='Coralogix cx498 · report-pulse-service-python (prod) · '+fmtLong(0)+' → '+fmtLong(ND-1)+' (UTC) · '+D.scopeText+' · generated '+D.generated;
-$('#foot').textContent='Emails are masked at ingestion; domains still identify customer businesses — internal use only. '+(D.partialLast?'The last day is partial. ':'')+'Per-user tool calls are estimates (see Method).';
+$('#foot').textContent='Emails are masked at ingestion; domains still identify customer businesses — internal use only. '+(D.partialLast?'The last day is partial. ':'')+(D.attribution?'Tool calls are those tied to this scope (see Method).':'Per-user tool calls are estimates (see Method).');
 const THEMES=['auto','light','dark'];let th='auto';try{th=localStorage.getItem('rp-theme')||'auto';}catch(e){}
 const applyTheme=()=>{if(th==='auto')document.documentElement.removeAttribute('data-theme');else document.documentElement.setAttribute('data-theme',th);$('#theme').textContent='Theme: '+th;};
 $('#theme').addEventListener('click',()=>{th=THEMES[(THEMES.indexOf(th)+1)%3];try{localStorage.setItem('rp-theme',th);}catch(e){}applyTheme();});
