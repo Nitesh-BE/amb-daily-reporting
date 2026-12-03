@@ -35,6 +35,10 @@ def fmt(n):
     return f"{int(round(n)):,}"
 
 
+def count(n, one, many=None):
+    return f"{fmt(n)} {one if n == 1 else (many or one + 's')}"
+
+
 def main():
     env = os.environ.get
     start, end = env("MCP_START", ""), env("MCP_END") or env("MCP_START", "")
@@ -104,16 +108,16 @@ def main():
     lines = [f"✅ **ReportPulse MCP usage — {label}** ({days[0]}" + ("" if len(days) == 1 else f" → {days[-1]}") + ", UTC)",
              f"🔎 Scope: {scope}{who}", "",
              f"🛠️ **{fmt(s['calls'])}** tool calls _(all users, exact)_",
-             f"🏢 **{fmt(s['accounts'])}** accounts · 📍 {fmt(s['bns'])} business numbers · "
-             f"👤 **{fmt(s['users'])}** users ({s['internal']} internal) · {fmt(s['requests'])} authenticated requests"]
+             f"🏢 **{count(s['accounts'], 'account')}** · 📍 {count(s['bns'], 'business number')} · "
+             f"👤 **{count(s['users'], 'user')}** ({s['internal']} internal) · {count(s['requests'], 'authenticated request')}"]
     if model.get("unmatched"):
         lines.append("⚠️ No activity in this window for: " + ", ".join(map(str, model["unmatched"])))
     if s["top_accounts"]:
         lines.append("🔺 Top accounts: " + ", ".join(f"{a} ({fmt(n)})" for a, n in s["top_accounts"]))
     if s["top_users"]:
-        lines.append("👥 Top users (masked): " + ", ".join(f"{u} ({fmt(n)})" for u, n in s["top_users"]))
+        lines.append("👥 Top users (masked): " + ", ".join(f"`{u}` ({fmt(n)})" for u, n in s["top_users"]))
     if s["top_tools"]:
-        lines.append("🧰 Top tools: " + ", ".join(f"{t} ({fmt(n)})" for t, n in s["top_tools"]))
+        lines.append("🧰 Top tools: " + ", ".join(f"`{t}` ({fmt(n)})" for t, n in s["top_tools"]))
     if s["top_agents"]:
         lines.append("🤖 Agents: " + ", ".join(f"{a} ({fmt(n)})" for a, n in s["top_agents"]))
     lines += ["", "📎 Full interactive report attached — download and open in a browser. Internal use only.",
