@@ -202,6 +202,7 @@ const weekKey=i=>{const wd=(new Date(dayDate(i)).getUTCDay()+6)%7;return i-wd};
 const axisFmt=(v,max)=>v===0?'0':max>=1e6?(v/1e6)+'M':max>=1e4?(v/1e3)+'K':fmt(v);
 function nice(max,isPct){
   if(isPct)return{max:100,step:25};
+  if(max<=5)return{max:Math.max(1,Math.ceil(max)),step:1};   // counts are whole numbers: no 0.2-steps
   let p=Math.pow(10,Math.floor(Math.log10(max/5)));
   for(let k=0;k<6;k++){for(const s of [1,2,2.5,5]){const st=s*p;if(max/st<=5)return{max:Math.ceil(max/st)*st,step:st};}p*=10;}
   return{max,step:max};
@@ -228,7 +229,7 @@ const EVER_USED=new Set(D.toolDay.map(r=>r[1])).size;   // tools with at least o
 
 /* ---------- state ---------- */
 const TABS=[['overview','Overview'],['accounts','Accounts'],['agents','AI agents'],['tools','Tools'],['users','Users'],['method','Method & queries']];
-const st={tab:'overview',range:'all',gran:'week',trendView:'chart',mixView:'chart',mixMode:'counts',usersView:'callers',aud:'all',
+const st={tab:'overview',range:'all',gran:ND<=14?'day':'week',trendView:'chart',mixView:'chart',mixMode:'counts',usersView:'callers',aud:'all',
   q:{tools:'',users:''},open:{tools:new Set(),callers:new Set(),auth:new Set(),agents:new Set()},
   sort:{tools:{key:'calls',dir:-1},callers:{key:'est',dir:-1},auth:{key:'reqs',dir:-1},agents:{key:'calls',dir:-1},accts:{key:'reqs',dir:-1}}};
 st.q.accts='';st.open.accts=new Set();
@@ -441,12 +442,12 @@ function renderOverview(root){
   const items=[];
   let pk=R.lo;for(let d=R.lo;d<=R.hi;d++)if(callsDay[d]>callsDay[pk])pk=d;
   const tc=new Map();D.toolDay.forEach(([d,t,c])=>{if(d===pk)tc.set(t,c);});const top=[...tc].sort((a,b)=>b[1]-a[1])[0];
-  if(top)items.push(['Peak day',h('span',null,h('b',{text:fmtDay(pk)}),' — '+fmt(callsDay[pk])+' calls, '+pct(top[1]/callsDay[pk]*100,0)+' of them ',h('span',{class:'mono',text:D.tools[top[0]]}),'.')]);
+  if(top)items.push(['Peak day',h('span',null,h('b',{text:fmtDay(pk)}),' — '+fmt(callsDay[pk])+(callsDay[pk]===1?' call, ':' calls, ')+pct(top[1]/callsDay[pk]*100,0)+' of them ',h('span',{class:'mono',text:D.tools[top[0]]}),'.')]);
   const ag=[...S.agent].sort((a,b)=>b[1]-a[1]);
   if(ag.length)items.push(['Leading agent',h('span',null,h('b',{text:D.agents[ag[0][0]].name}),' — '+pct(ag[0][1]/S.calls*100)+' of calls.')]);
   let oa=0;S.agent.forEach((c,a)=>{if(D.agents[a].group==='OpenAI')oa+=c;});
   const oaFirst=Math.min(ND,...D.agents.map((a,i)=>a.group==='OpenAI'?agentFL.f[i]:ND));
-  items.push(['Non-Anthropic clients',h('span',null,h('b',{text:pct(oa/S.calls*100)}),' of calls come from OpenAI clients (first seen '+fmtDay(oaFirst)+').')]);
+  items.push(['Non-Anthropic clients',h('span',null,h('b',{text:pct(oa/S.calls*100)}),' of calls come from OpenAI clients'+(oaFirst<ND?' (first seen '+fmtDay(oaFirst)+').':' — none in this report.'))]);
   const est=[...S.callers.values()].map(o=>o.est).sort((a,b)=>b-a),tot=est.reduce((a,b)=>a+b,0);
   if(est.length){const k=Math.max(1,Math.floor(est.length*0.1));items.push(['Concentration',h('span',null,'The top 10% of tool-calling users (',h('b',{text:String(k)}),') make ',h('b',{text:pct(est.slice(0,k).reduce((a,b)=>a+b,0)/tot*100,0)}),' of calls'+(D.attribution?'.':' (estimated).'))]);}
   root.append(h('div',{class:'hl-strip'},items.map(([k,v])=>h('div',{class:'hl-item'},h('span',{class:'k',text:k}),v))));
@@ -493,9 +494,9 @@ function renderOverview(root){
   const link=(tab,text)=>h('button',{class:'ghost',type:'button',onclick:()=>go(tab)},text+' →');
   root.append(h('div',{class:'grid2'},
     card('Top AI agents','By tool calls · '+R.label,link('agents','All agents'),ranked(aitems,{})),
-    card('Top tools','By tool calls · '+R.label+' · '+S.tool.size+' tools used',link('tools','All tools'),ranked(titems,{}))));
+    card('Top tools','By tool calls · '+R.label+' · '+S.tool.size+(S.tool.size===1?' tool used':' tools used'),link('tools','All tools'),ranked(titems,{}))));
   const acItems=[...S.acct].sort((a,b)=>b[1].reqs-a[1].reqs).slice(0,10).map(([a,o])=>({label:acctLabel(a),value:o.reqs}));
-  if(acItems.length)root.append(card('Top accounts','By authenticated requests · '+R.label+' · '+S.acct.size+' account'+(S.acct.size===1?'':'s'),link('accounts','All accounts'),ranked(acItems,{})));
+  if(acItems.length)root.append(card('Top accounts','By sign-ins (authenticated requests, not tool calls) · '+R.label+' · '+S.acct.size+' account'+(S.acct.size===1?'':'s'),link('accounts','All accounts'),ranked(acItems,{})));
 }
 
 function renderAgents(root){

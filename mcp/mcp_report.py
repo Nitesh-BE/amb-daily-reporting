@@ -320,7 +320,7 @@ def build(data, lo, hi, biz, users, generated, window_label, notes, partial_last
         attr = {"all": len(calls), "tied": sum(1 for x in ids if x), "inScope": sum(how.values()),
                 "direct": how["direct"], "session": how["session"]}
         lost = attr["all"] - attr["tied"]
-        notes = notes + [f"Tool calls, tools, AI agents, sessions and per-user calls show only the {attr['inScope']:,} tool calls tied to this scope "
+        notes = notes + [f"Tool calls, tools, AI agents, sessions and per-user calls show only the {attr['inScope']:,} tool call{'' if attr['inScope'] == 1 else 's'} tied to this scope "
                          f"({attr['direct']:,} matched to their sign-in line, {attr['session']:,} through their agent session). "
                          + (f"Across all accounts, {lost:,} of {attr['all']:,} tool calls in this window ({lost / attr['all'] * 100:.0f}%) could not be tied to any account "
                             "(token reused without a new sign-in line and no session id), so some of this scope's calls may be missing." if attr["all"] and lost else "")]
