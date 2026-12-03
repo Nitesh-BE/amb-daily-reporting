@@ -22,6 +22,13 @@ import mcp_report  # noqa: E402
 from slack_client import Slack  # noqa: E402
 
 UPDATE_EVERY = 4.0
+# Written once this script has told Slack how the request ended, so the workflow's
+# "run failed" fallback message only fires when the script itself could not.
+REPORTED = os.path.join(os.environ.get("RUNNER_TEMP", "/tmp"), "mcp_reported")
+
+
+def reported():
+    open(REPORTED, "w").close()
 
 
 def fmt(n):
@@ -42,6 +49,7 @@ def main():
         bn = mcp_report.parse_ids(env("MCP_BN"), "Business number")
     except ValueError as e:
         slack.post(f"❌ **MCP usage report** — {e}")
+        reported()
         return 1
     scope = mcp_report.scope_text(biz, users, bn)
     who = f" · requested by <@{requester}>" if requester else ""
@@ -70,11 +78,13 @@ def main():
     except Exception as e:
         traceback.print_exc()
         slack.update(post_id, f"{header}\n\n❌ **Failed** — {str(e)[:300]}")
+        reported()
         return 1
 
     if problems:
         slack.update(post_id, f"{header}\n\n⚠️ **Not posted** — the numbers did not match Coralogix's control counts, "
                               f"so the report could be incomplete. Try again in a few minutes.\n```\n" + "\n".join(problems[:8]) + "\n```")
+        reported()
         return 2
 
     days = model["days"]
@@ -106,6 +116,7 @@ def main():
     except Exception:
         pass
     slack.upload(out, text="\n".join(lines), filename=os.path.basename(out))
+    reported()
     return 0
 
 

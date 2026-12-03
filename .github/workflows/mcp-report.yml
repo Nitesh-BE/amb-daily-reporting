@@ -91,6 +91,7 @@ jobs:
           REQUESTER:        ${{ github.event.inputs.requester }}
           RUN_URL:          ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          [ -f "$RUNNER_TEMP/mcp_reported" ] && exit 0      # the script already told Slack what went wrong
           who=""; [ -n "$REQUESTER" ] && who="<@$REQUESTER> "
           text="❌ ${who}the MCP usage report (${{ github.event.inputs.label }}, ${{ github.event.inputs.start }} → ${{ github.event.inputs.end }}) did not finish. Please try again. Run log: <${RUN_URL}|GitHub Actions>"
           curl -s -X POST https://slack.com/api/chat.postMessage \
