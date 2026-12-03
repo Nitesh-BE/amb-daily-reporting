@@ -55,22 +55,30 @@ def main():
     who = f" · requested by <@{requester}>" if requester else ""
     window = start if start == end else f"{start} → {end}"
     header = f"📊 **MCP usage report** — {label} ({window}, UTC) · {scope}{who}"
-    post_id = slack.post(header + "\n\n_querying Coralogix…_")
+    post_id = slack.post(header + "\n\n▱▱▱▱  _starting…_")
 
-    state = {"done": 0, "total": 1, "last": 0.0}
+    # Progress in 4 simple steps instead of raw query counts (a "since launch" report is ~130 queries).
+    # Steps 1-3 split the Coralogix fetching into thirds; step 4 is checking + building + uploading.
+    state = {"step": 0}
     lock = threading.Lock()
 
-    def progress(i, n, job):
-        with lock:
-            state["done"], state["total"] = i, n
-            if time.time() - state["last"] < UPDATE_EVERY and i < n:
-                return
-            state["last"] = time.time()
-        filled = round(12 * i / n)
+    def show(step, text):
         try:
-            slack.update(post_id, f"{header}\n\n{'▰' * filled}{'▱' * (12 - filled)}  {i}/{n} queries · _{job[0]} {job[1]}…_")
+            slack.update(post_id, f"{header}\n\n{'▰' * step}{'▱' * (4 - step)}  Step {step} of 4 · {text}")
         except Exception:
             pass
+
+    def progress(i, n, job):
+        step = 4 if i >= n else min(3, 1 + 3 * i // n)
+        with lock:
+            if step <= state["step"]:
+                return
+            state["step"] = step
+        show(step, "Checking the numbers and building the dashboard…" if step == 4 else
+             ("Fetching data from Coralogix…", "Still fetching data…", "Almost done fetching…")[step - 1])
+
+    show(1, "Fetching data from Coralogix…")
+    state["step"] = 1
 
     try:
         html, model, problems = mcp_report.generate(
@@ -112,7 +120,7 @@ def main():
               "_Account/user figures are authenticated requests; tool calls cover all users (the tool-call log has no account or user id)._"]
 
     try:
-        slack.update(post_id, f"{header}\n\n✅ **Done** — uploading report…")
+        slack.update(post_id, f"{header}\n\n▰▰▰▰  ✅ **Done** — report posted below.")
     except Exception:
         pass
     slack.upload(out, text="\n".join(lines), filename=os.path.basename(out))
