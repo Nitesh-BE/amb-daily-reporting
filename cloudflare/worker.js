@@ -429,7 +429,7 @@ const MCP_PRESETS = [
 const mcpChannel = env => env.MCP_CHANNEL || "C0C6XSPQP8W";
 const slackJson = obj => new Response(JSON.stringify(obj), { headers: { "Content-Type": "application/json" } });
 
-function mcpModal(channel) {
+function mcpModal(channel, preset = "last7") {
   const opt = ([v, t]) => ({ text: { type: "plain_text", text: t }, value: v });
   const ids = (block, label, ph) => ({
     type: "input", block_id: block, optional: true, label: { type: "plain_text", text: label },
@@ -441,12 +441,14 @@ function mcpModal(channel) {
     submit: { type: "plain_text", text: "Generate" }, close: { type: "plain_text", text: "Cancel" },
     blocks: [
       { type: "section", text: { type: "mrkdwn", text: "ReportPulse MCP usage by account and user, in the dashboard format. Leave a field blank for *all*." } },
-      { type: "input", block_id: "tf", label: { type: "plain_text", text: "Time frame" },
-        element: { type: "static_select", action_id: "v", options: MCP_PRESETS.map(opt), initial_option: opt(MCP_PRESETS[1]) } },
-      { type: "input", block_id: "from", optional: true, label: { type: "plain_text", text: "From (Custom dates only)" },
-        element: { type: "datepicker", action_id: "v" } },
-      { type: "input", block_id: "to", optional: true, label: { type: "plain_text", text: "To (Custom dates only)" },
-        element: { type: "datepicker", action_id: "v" } },
+      // dispatch_action: picking a time frame re-renders the form, so From/To exist only for "Custom dates"
+      { type: "input", block_id: "tf", dispatch_action: true, label: { type: "plain_text", text: "Time frame" },
+        element: { type: "static_select", action_id: "v", options: MCP_PRESETS.map(opt),
+          initial_option: opt(MCP_PRESETS.find(x => x[0] === preset) || MCP_PRESETS[1]) } },
+      ...(preset === "custom" ? [
+        { type: "input", block_id: "from", label: { type: "plain_text", text: "From (UTC)" }, element: { type: "datepicker", action_id: "v" } },
+        { type: "input", block_id: "to", label: { type: "plain_text", text: "To (UTC)" }, element: { type: "datepicker", action_id: "v" } },
+      ] : []),
       ids("biz", "Accounts (business ids)", "Blank = all accounts · e.g. 950782, 261968"),
       ids("users", "Users (user ids)", "Blank = all users · e.g. 163662, 1038201"),
       { type: "input", block_id: "opts", optional: true, label: { type: "plain_text", text: "Slack message" },
@@ -483,6 +485,11 @@ async function handleSlackInteract(request, env, ctx) {
     const channel = (p.channel || {}).id || (p.container || {}).channel_id || "";
     if (act.action_id === "mcp_open" && channel === mcpChannel(env)) {
       try { await openMcpModal(env, p.trigger_id, channel); } catch {}
+    } else if ((p.view || {}).callback_id === "mcp_form" && act.block_id === "tf") {
+      // time frame changed inside the form: show/hide the date pickers (other typed values are kept by block_id)
+      let meta = {}; try { meta = JSON.parse(p.view.private_metadata || "{}"); } catch {}
+      const preset = (act.selected_option || {}).value || "last7";
+      try { await slackApi(env, "views.update", { view_id: p.view.id, hash: p.view.hash, view: mcpModal(meta.channel || mcpChannel(env), preset) }); } catch {}
     }
     return new Response("", { status: 200 });
   }
