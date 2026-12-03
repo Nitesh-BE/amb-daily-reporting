@@ -18,7 +18,11 @@ on:
         required: false
         default: ""
       biz:
-        description: "Business id(s), comma-separated (blank = all accounts)"
+        description: "Business id(s), the short account id, comma-separated (blank = all)"
+        required: false
+        default: ""
+      bn:
+        description: "Business number(s), comma-separated (blank = all locations)"
         required: false
         default: ""
       users:
@@ -74,6 +78,7 @@ jobs:
           MCP_END:            ${{ github.event.inputs.end }}
           MCP_LABEL:          ${{ github.event.inputs.label }}
           MCP_BIZ:            ${{ github.event.inputs.biz }}
+          MCP_BN:             ${{ github.event.inputs.bn }}
           MCP_USERS:          ${{ github.event.inputs.users }}
           MCP_TOP_USERS:      ${{ github.event.inputs.top_users }}
           MCP_REQUESTER:      ${{ github.event.inputs.requester }}

@@ -5,7 +5,7 @@ Started by .github/workflows/mcp-report.yml (dispatched by the Cloudflare Worker
 the "MCP usage report" form in Slack). Streams progress into one live-updating Slack message, then
 posts the summary with the HTML dashboard attached.
 
-Inputs (env): MCP_START, MCP_END (YYYY-MM-DD, UTC), MCP_LABEL, MCP_BIZ, MCP_USERS ("" = all),
+Inputs (env): MCP_START, MCP_END (YYYY-MM-DD, UTC), MCP_LABEL, MCP_BIZ, MCP_BN, MCP_USERS ("" = all),
 MCP_TOP_USERS (0 = keep users out of the Slack message), MCP_REQUESTER (Slack user id),
 SLACK_BOT_TOKEN, SLACK_CHANNEL_ID, CORALOGIX_API_KEY, CORALOGIX_BASE_URL.
 """
@@ -39,10 +39,11 @@ def main():
     try:
         biz = mcp_report.parse_ids(env("MCP_BIZ"), "Business id")
         users = mcp_report.parse_ids(env("MCP_USERS"), "User id")
+        bn = mcp_report.parse_ids(env("MCP_BN"), "Business number")
     except ValueError as e:
         slack.post(f"❌ **MCP usage report** — {e}")
         return 1
-    scope = mcp_report.scope_text(biz, users)
+    scope = mcp_report.scope_text(biz, users, bn)
     who = f" · requested by <@{requester}>" if requester else ""
     window = start if start == end else f"{start} → {end}"
     header = f"📊 **MCP usage report** — {label} ({window}, UTC) · {scope}{who}"
@@ -65,7 +66,7 @@ def main():
 
     try:
         html, model, problems = mcp_report.generate(
-            start, end, biz, users, label, cache_dir=env("MCP_CACHE_DIR", ".mcp_usage_cache"), progress=progress)
+            start, end, biz, users, label, bn=bn, cache_dir=env("MCP_CACHE_DIR", ".mcp_usage_cache"), progress=progress)
     except Exception as e:
         traceback.print_exc()
         slack.update(post_id, f"{header}\n\n❌ **Failed** — {str(e)[:300]}")
@@ -87,6 +88,8 @@ def main():
              f"🛠️ **{fmt(s['calls'])}** tool calls _(all users, exact)_",
              f"🏢 **{fmt(s['accounts'])}** accounts · 📍 {fmt(s['bns'])} business numbers · "
              f"👤 **{fmt(s['users'])}** users ({s['internal']} internal) · {fmt(s['requests'])} authenticated requests"]
+    if model.get("unmatched"):
+        lines.append("⚠️ No activity in this window for: " + ", ".join(map(str, model["unmatched"])))
     if s["top_accounts"]:
         lines.append("🔺 Top accounts: " + ", ".join(f"{a} ({fmt(n)})" for a, n in s["top_accounts"]))
     if s["top_users"]:

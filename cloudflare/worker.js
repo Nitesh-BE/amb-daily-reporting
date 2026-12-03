@@ -422,6 +422,7 @@ async function handleSlackCommand(request, env, ctx) {
 // Everything here is locked to MCP_CHANNEL (#amb-daily-report). The Ambassador
 // /gr command and the 10:00 IST daily above are untouched.
 const MCP_FIRST_DAY = "2026-08-01";               // the MCP service logs nothing earlier
+const MCP_BN_FROM = "2026-09-25";                 // business numbers appear on the auth line from this day
 const MCP_PRESETS = [
   ["yesterday", "Yesterday"], ["last7", "Last 7 days"], ["last30", "Last 30 days"],
   ["mtd", "Month to date"], ["launch", "Since launch"], ["custom", "Custom dates"],
@@ -443,14 +444,16 @@ function mcpModal(channel, preset = "last7") {
       { type: "section", text: { type: "mrkdwn", text: "ReportPulse MCP usage by account and user, in the dashboard format. Leave a field blank for *all*." } },
       // dispatch_action: picking a time frame re-renders the form, so From/To exist only for "Custom dates"
       { type: "input", block_id: "tf", dispatch_action: true, label: { type: "plain_text", text: "Time frame" },
+        hint: { type: "plain_text", text: mcpHint(preset) },
         element: { type: "static_select", action_id: "v", options: MCP_PRESETS.map(opt),
           initial_option: opt(MCP_PRESETS.find(x => x[0] === preset) || MCP_PRESETS[1]) } },
       ...(preset === "custom" ? [
         { type: "input", block_id: "from", label: { type: "plain_text", text: "From (UTC)" }, element: { type: "datepicker", action_id: "v" } },
         { type: "input", block_id: "to", label: { type: "plain_text", text: "To (UTC)" }, element: { type: "datepicker", action_id: "v" } },
       ] : []),
-      ids("biz", "Accounts (business ids)", "Blank = all accounts · e.g. 950782, 261968"),
-      ids("users", "Users (user ids)", "Blank = all users · e.g. 163662, 1038201"),
+      ids("biz", "Business IDs (account)", "Blank = all accounts · e.g. 950782, 261968"),
+      ids("bn", "Business numbers (location)", "Blank = all locations · e.g. 179146449863746"),
+      ids("users", "User IDs", "Blank = all users · e.g. 163662, 1038201"),
       { type: "input", block_id: "opts", optional: true, label: { type: "plain_text", text: "Slack message" },
         element: { type: "checkboxes", action_id: "v", options: [
           { text: { type: "plain_text", text: "List the top 5 users (masked emails) in the message" }, value: "top_users" }] } },
@@ -503,18 +506,27 @@ async function handleSlackInteract(request, env, ctx) {
     const win = mcpWindow(preset, get("from").selected_date, get("to").selected_date);
     const errors = {};
     if (win.error) errors[win.block] = win.error;
-    const biz = cleanIds(get("biz").value), users = cleanIds(get("users").value);
+    const biz = cleanIds(get("biz").value, "biz"), bn = cleanIds(get("bn").value, "bn"), users = cleanIds(get("users").value, "user");
     if (biz.error) errors.biz = biz.error;
+    if (bn.error) errors.bn = bn.error;
     if (users.error) errors.users = users.error;
+    // cross-field checks
+    if (!bn.error && bn.ids && !win.error && win.end < MCP_BN_FROM)
+      errors.bn = `Business numbers are only logged from ${MCP_BN_FROM}; pick a time frame that reaches past that date, or clear this field.`;
+    const dup = (a, b) => a.ids && b.ids && a.ids.split(",").find(x => b.ids.split(",").includes(x));
+    const d1 = dup(biz, bn), d2 = dup(biz, users), d3 = dup(bn, users);
+    if (d1 && !errors.bn) errors.bn = `${d1} is also in Business IDs — keep each id in one field.`;
+    if (d2 && !errors.users) errors.users = `${d2} is also in Business IDs — keep each id in one field.`;
+    if (d3 && !errors.users) errors.users = `${d3} is also in Business numbers — keep each id in one field.`;
     if (Object.keys(errors).length) return slackJson({ response_action: "errors", errors });
 
     const topUsers = (get("opts").selected_options || []).some(o => o.value === "top_users") ? "5" : "0";
     const user = (p.user || {}).id || "";
-    const scope = (biz.ids ? (biz.ids.split(",").length === 1 ? "account " : "accounts ") + biz.ids.replace(/,/g, ", ") : "all accounts") +
-      " · " + (users.ids ? (users.ids.split(",").length === 1 ? "user " : "users ") + users.ids.replace(/,/g, ", ") : "all users");
+    const part = (x, one, many) => x.ids ? (x.ids.split(",").length === 1 ? one + " " : many + " ") + x.ids.replace(/,/g, ", ") : "all " + many;
+    const scope = [part(biz, "business id", "business ids"), part(bn, "business number", "business numbers"), part(users, "user", "users")].join(" · ");
     const range = win.start === win.end ? win.start : `${win.start} → ${win.end}`;
     ctx.waitUntil((async () => {
-      const ok = await dispatchMcp(env, { start: win.start, end: win.end, label: win.label, biz: biz.ids, users: users.ids,
+      const ok = await dispatchMcp(env, { start: win.start, end: win.end, label: win.label, biz: biz.ids, bn: bn.ids, users: users.ids,
         top_users: topUsers, requester: user, channel });
       await postToTeam(env, channel, ok
         ? `⏳ <@${user}> requested an *MCP usage report* — ${win.label} (${range}, UTC) · ${scope}. It'll appear here in a few minutes…`
@@ -544,15 +556,36 @@ function mcpWindow(preset, from, to) {
   return { start: from < MCP_FIRST_DAY ? MCP_FIRST_DAY : from, end: to, label: "Custom dates" };
 }
 
-// "950782, 261968" → "950782,261968"; blank or "all" → "" (= all)
-function cleanIds(text) {
+// Typed id lists. Business id and user id are Integers (≤ 2,147,483,647); a business number is a Long
+// (10–19 digits). Blank or "all" → "" (= all). A value that fits the other kind gets a pointer to the right field.
+const INT_MAX = 2147483647n, LONG_MAX = 9223372036854775807n;
+function cleanIds(text, kind) {
   const t = (text || "").trim();
   if (!t || t.toLowerCase() === "all") return { ids: "" };
   const parts = t.split(/[\s,;]+/).filter(Boolean);
-  const bad = parts.find(x => !/^\d{1,20}$/.test(x));
-  if (bad) return { error: `"${bad.slice(0, 30)}" isn't a numeric id. Use numbers separated by commas, or leave blank for all.` };
   if (parts.length > 200) return { error: "Too many ids (max 200). Leave blank for all." };
-  return { ids: [...new Set(parts)].join(",") };
+  for (const x of parts) {
+    if (!/^\d+$/.test(x)) return { error: `"${x.slice(0, 30)}" isn't a number. Use numbers separated by commas, or leave blank for all.` };
+    const n = BigInt(x);
+    if (kind === "bn") {
+      if (x.length < 10) return { error: `${x} looks like a business id (short) — put it in Business IDs. Business numbers are long ids like 179146449863746.` };
+      if (n > LONG_MAX) return { error: `${x} is too large for a business number.` };
+    } else if (n > INT_MAX) {
+      return { error: kind === "biz"
+        ? `${x} looks like a business number (long) — put it in Business numbers. Business IDs are short ids like 950782.`
+        : `${x} is too large for a user id.` };
+    }
+  }
+  return { ids: [...new Set(parts.map(x => BigInt(x).toString()))].join(",") };
+}
+
+// The exact UTC dates a time frame resolves to, shown under the selector.
+function mcpHint(preset) {
+  if (preset === "custom") return "Pick the first and last day below (UTC, both included).";
+  const w = mcpWindow(preset);
+  const f = d => { const [y, m, dd] = d.split("-"); return `${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][+m - 1]} ${+dd}, ${y}`; };
+  return (w.start === w.end ? f(w.start) : `${f(w.start)} → ${f(w.end)}`) + " (UTC)" +
+    (w.end === new Date().toISOString().slice(0, 10) ? " · today is still being logged" : "");
 }
 
 async function dispatchMcp(env, inputs) {

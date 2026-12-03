@@ -186,16 +186,16 @@ def parse_ids(text, what):
     return out or None
 
 
-def scope_text(biz, users):
+def scope_text(biz, users, bn=None):
     f = lambda s, one, many: f"all {many}" if s is None else (f"{one} " if len(s) == 1 else f"{many} ") + ", ".join(map(str, sorted(s)[:10])) + (f" … (+{len(s) - 10})" if len(s) > 10 else "")
-    return f(biz, "account", "accounts") + " · " + f(users, "user", "users")
+    return f(biz, "business id", "business ids") + " · " + f(bn, "business number", "business numbers") + " · " + f(users, "user", "users")
 
 
 def internal(email):
     return 1 if re.search(r"@birdeye", (email or "").lower()) else 0
 
 
-def build(data, lo, hi, biz, users, generated, window_label, notes, partial_last):
+def build(data, lo, hi, biz, users, generated, window_label, notes, partial_last, bn=None):
     days = [(lo + dt.timedelta(n)).isoformat() for n in range((hi - lo).days + 1)]
     di = {d: i for i, d in enumerate(days)}
     inwin = lambda r: r["day"] in di
@@ -236,20 +236,23 @@ def build(data, lo, hi, biz, users, generated, window_label, notes, partial_last
     # accounts / authenticated users (scoped)
     acct, acct_i, bns, bn_i, auth, auth_i = [], {}, [], {}, [], {}
     acctDay, authDay = collections.Counter(), collections.Counter()
+    seen_biz, seen_bn, seen_users = set(), set(), set()
     for r in data["auth"]:
         if not inwin(r): continue
         b, u = int(r["biz"]), int(r["uid"])
+        bnum = int(r["bn"]) if r.get("bn") else 0
         if biz is not None and b not in biz: continue
+        if bn is not None and bnum not in bn: continue
         if users is not None and u not in users: continue
+        seen_biz.add(b); seen_bn.add(bnum); seen_users.add(u)
         name = (r.get("bname") or "").strip()
         if b not in acct_i: acct_i[b] = len(acct); acct.append([b, name])
         elif name and not acct[acct_i[b]][1]: acct[acct_i[b]][1] = name
         if u not in auth_i: auth_i[u] = len(auth); auth.append([u, r.get("em") or "", internal(r.get("em"))])
         bi = -1
         if r.get("bn"):
-            bn = int(r["bn"])
-            if bn not in bn_i: bn_i[bn] = len(bns); bns.append([bn, acct_i[b]])
-            bi = bn_i[bn]
+            if bnum not in bn_i: bn_i[bnum] = len(bns); bns.append([bnum, acct_i[b]])
+            bi = bn_i[bnum]
         d = di[r["day"]]
         acctDay[(d, acct_i[b], auth_i[u], bi)] += r["reqs"]
         authDay[(d, auth_i[u])] += r["reqs"]
@@ -263,7 +266,8 @@ def build(data, lo, hi, biz, users, generated, window_label, notes, partial_last
         outDay[(di[r["day"]], ci[e], tid(r["tool"]))] += r["backend_calls"]
     backend_total = sum(outDay.values())
 
-    scoped = biz is not None or users is not None
+    scoped = biz is not None or bn is not None or users is not None
+    unmatched = sorted((biz or set()) - seen_biz) + sorted((bn or set()) - seen_bn) + sorted((users or set()) - seen_users)
     return {
         "generated": generated, "days": days, "tools": tools,
         "toolDay": [[d, t, c] for (d, t), c in sorted(toolDay.items())],
@@ -277,8 +281,9 @@ def build(data, lo, hi, biz, users, generated, window_label, notes, partial_last
         "callers": callers, "outDay": [[d, u, t, b] for (d, u, t), b in sorted(outDay.items())],
         "queries": [{"name": QUERY_NAMES[k], "q": v.replace(" | ", "\n| ")} for k, v in QUERIES.items()],
         "title": "ReportPulse MCP — usage " + (f"{days[0]}" if len(days) == 1 else f"{days[0]} → {days[-1]}"),
-        "windowLabel": window_label, "scoped": scoped, "scopeText": scope_text(biz, users),
-        "notes": notes, "partialLast": partial_last,
+        "windowLabel": window_label, "scoped": scoped, "scopeText": scope_text(biz, users, bn),
+        "notes": notes + ([f"No activity in this window for: {', '.join(map(str, unmatched))}."] if unmatched else []),
+        "unmatched": unmatched, "partialLast": partial_last,
         "backendRatio": f"{backend_total / calls_total:.2f}" if calls_total else "—",
     }
 
@@ -314,7 +319,7 @@ def summary(model, top_users=0):
 
 
 # ----------------------------------------------------------------------------- entry
-def generate(start, end, biz=None, users=None, window_label=None, tier="TIER_ARCHIVE",
+def generate(start, end, biz=None, users=None, window_label=None, tier="TIER_ARCHIVE", bn=None,
              cache_dir=".mcp_usage_cache", key=None, base=None, progress=None, verify_counts=True):
     """Returns (html, model, problems). Raises ValueError for bad input, QueryError for API trouble."""
     key = key or os.environ.get("CORALOGIX_API_KEY")
@@ -332,7 +337,8 @@ def generate(start, end, biz=None, users=None, window_label=None, tier="TIER_ARC
     if first.isoformat() < USER_IDS_FROM:
         notes.append(f"Accounts and user ids are only logged from {USER_IDS_FROM}; earlier authenticated requests cannot be attributed, so account and user figures start there.")
     if first.isoformat() < BN_FROM:
-        notes.append(f"Business numbers (locations) are only logged from {BN_FROM}.")
+        notes.append(f"Business numbers (locations) are only logged from {BN_FROM}" +
+                     ("; the business-number filter cannot match requests before then." if bn is not None else "."))
 
     data = pull(first, last, tier, key, base, cache_dir or None, progress=progress)
     problems = verify(data, last, partial_last) if verify_counts else []
@@ -344,14 +350,15 @@ def generate(start, end, biz=None, users=None, window_label=None, tier="TIER_ARC
 
     generated = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     label = window_label or ("Whole window" if first != last else "Day")
-    model = build(data, first, last, biz, users, generated, label, notes, partial_last)
+    model = build(data, first, last, biz, users, generated, label, notes, partial_last, bn)
     return render(model), model, problems
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--start", required=True); ap.add_argument("--end")
-    ap.add_argument("--biz", help="business id(s): one, comma-separated, or all")
+    ap.add_argument("--biz", help="business id(s), the short account id: one, comma-separated, or all")
+    ap.add_argument("--bn", help="business number(s), the long location id (logged since 2026-09-25): one, comma-separated, or all")
     ap.add_argument("--users", help="user id(s): one, comma-separated, or all")
     ap.add_argument("--label", help="name of the window shown in the report, e.g. 'Last 30 days'")
     ap.add_argument("--out"); ap.add_argument("--cache-dir", default=".mcp_usage_cache")
@@ -360,9 +367,9 @@ def main(argv=None):
     a = ap.parse_args(argv)
     end = a.end or a.start
     try:
-        biz, users = parse_ids(a.biz, "business id"), parse_ids(a.users, "user id")
+        biz, bn, users = parse_ids(a.biz, "business id"), parse_ids(a.bn, "business number"), parse_ids(a.users, "user id")
         prog = lambda i, n, job: print(f"[{i}/{n}] {job[0]} {job[1]}..{job[2]}", file=sys.stderr, flush=True)
-        html, model, problems = generate(a.start, end, biz, users, a.label, a.tier, a.cache_dir, progress=prog, verify_counts=not a.no_verify)
+        html, model, problems = generate(a.start, end, biz, users, a.label, a.tier, bn=bn, cache_dir=a.cache_dir, progress=prog, verify_counts=not a.no_verify)
     except (ValueError, QueryError) as e:
         sys.exit(str(e))
     if problems:
