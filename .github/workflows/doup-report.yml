@@ -13,6 +13,10 @@ on:
       channel:
         description: "Slack channel id to post to"
         required: true
+      dry_run:
+        description: "Generate the report without posting to Slack (uploaded as a build artifact instead)"
+        required: false
+        default: "false"
 
 concurrency:
   group: doup-report-${{ github.event.inputs.channel }}
@@ -39,11 +43,20 @@ jobs:
           SLACK_BOT_TOKEN:    ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_CHANNEL_ID:   ${{ github.event.inputs.channel }}
           LOOKBACK_HOURS:     ${{ github.event.inputs.lookback_hours }}
+          DRY_RUN:            ${{ github.event.inputs.dry_run }}
         run: python doup/doup_runner.py
+
+      - name: Upload report as build artifact (dry run only)
+        if: ${{ github.event.inputs.dry_run == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: doup-report
+          path: reports/doup-analysis-*.html
+          retention-days: 7
 
       # never leave a request hanging on "generating…": say so in the channel if the run dies
       - name: Tell Slack if the run failed or was cancelled
-        if: failure() || cancelled()
+        if: ${{ (failure() || cancelled()) && github.event.inputs.dry_run != 'true' }}
         env:
           SLACK_BOT_TOKEN:  ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_CHANNEL_ID: ${{ github.event.inputs.channel }}

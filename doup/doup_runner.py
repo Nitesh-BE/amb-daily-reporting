@@ -6,6 +6,8 @@ slash command). Posts one progress message, then the summary with the HTML repor
 same shape as mcp/mcp_runner.py.
 
 Inputs (env): LOOKBACK_HOURS, SLACK_BOT_TOKEN, SLACK_CHANNEL_ID, CORALOGIX_API_KEY, CORALOGIX_BASE_URL.
+Set DRY_RUN=true to generate the report without touching Slack — the HTML is written to disk
+only, for the workflow to upload as a build artifact instead of posting it.
 """
 import os
 import sys
@@ -46,12 +48,13 @@ def slack_text(summary, win):
 
 def main():
     env = os.environ.get
+    dry_run = env("DRY_RUN", "").strip().lower() in ("1", "true", "yes")
     try:
         lookback_hours = float(env("LOOKBACK_HOURS") or 24)
     except ValueError:
         lookback_hours = 24.0
     channel = env("SLACK_CHANNEL_ID", "")
-    slack = Slack({"bot_token": env("SLACK_BOT_TOKEN", ""), "channel_id": channel})
+    slack = None if dry_run else Slack({"bot_token": env("SLACK_BOT_TOKEN", ""), "channel_id": channel})
 
     now = datetime.now(timezone.utc)
     end_iso = now.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -60,19 +63,27 @@ def main():
     win = "" if abs(lookback_hours - 24) < 0.01 else f" _(last {lookback_hours:g}h)_"
 
     header = f"🔄 **doup usage report** — generating…{win}"
-    post_id = slack.post(header + "\n\n_fetching downloads / email / schedules from Coralogix, uploads from the DB…_")
+    post_id = None
+    if not dry_run:
+        post_id = slack.post(header + "\n\n_fetching downloads / email / schedules / uploads from Coralogix…_")
 
     try:
         html, summary = doup.generate(start_iso, end_iso, today)
     except Exception as e:
         traceback.print_exc()
-        slack.update(post_id, f"{header}\n\n❌ **Failed** — {str(e)[:300]}")
+        if not dry_run:
+            slack.update(post_id, f"{header}\n\n❌ **Failed** — {str(e)[:300]}")
         reported()
         return 1
 
     out = os.path.join(os.environ.get("RUNNER_TEMP", "/tmp"), f"doup_usage_{today}.html")
     with open(out, "w", encoding="utf-8") as f:
         f.write(html)
+
+    if dry_run:
+        print(f"[dry-run] report written to {out} — Slack posting skipped.", flush=True)
+        reported()
+        return 0
 
     try:
         slack.update(post_id, f"{header}\n\n✅ **Done** — report posted below.")
