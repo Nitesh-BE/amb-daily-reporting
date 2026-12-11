@@ -112,7 +112,9 @@ def run_query(label, query, api_key, base, start, end):
     payload = {"query": query, "syntax": "QUERY_SYNTAX_DATAPRIME", "startDate": start, "endDate": end}
     try:
         r = requests.post(f"{base}/api/v1/dataprime/background-query", headers=headers, json=payload, timeout=30)
-        r.raise_for_status()
+        if not r.ok:
+            print(f"[{label}] Submit failed: {r.status_code} {r.text[:1000]!r}", flush=True)
+            return []
         qid = r.json().get("queryId")
     except Exception as e:
         print(f"[{label}] Submit failed: {e}", flush=True)
@@ -182,7 +184,7 @@ def run_query(label, query, api_key, base, start, end):
 # ── downloads / email / schedules (aggregated) ───────────────────────────────
 
 def category_query(prefix, excludes=()):
-    excl = "".join(f"| filter not($d.message:string.contains('{e}')) " for e in excludes)
+    excl = "".join(f"| block $d.message:string.contains('{e}') " for e in excludes)
     return ("source logs "
             f"| filter $l.subsystemname == '{SUBSYSTEM}' "
             "| filter $d.message:string.contains('API Exchange log') "
