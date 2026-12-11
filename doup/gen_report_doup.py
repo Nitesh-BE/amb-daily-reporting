@@ -32,9 +32,10 @@ SLOW_MS = 5000  # calls slower than this are flagged in the "Slow Calls" table �
                 # this is one flat threshold across downloads/email/schedules.
 
 CATEGORIES = [
-    ("download", "/doup/download/", "Downloads"),
-    ("email", "/doup/email/", "Email"),
-    ("schedule", "/doup/schedule/", "Schedules"),
+    ("download", "/doup/download/", "Downloads",
+     ["/doup/download/event/audit", "/doup/download/file/metadata/event"]),
+    ("email", "/doup/email/", "Email", []),
+    ("schedule", "/doup/schedule/", "Schedules", []),
 ]
 
 # start → file-id events must be within this many seconds to be paired (same request handling
@@ -57,6 +58,13 @@ def _to_ist(iso_z):
                 .replace(tzinfo=timezone.utc).astimezone(_IST).strftime("%Y-%m-%d %H:%M IST"))
     except Exception:
         return iso_z
+
+
+def _epoch_to_ist(ts):
+    try:
+        return datetime.fromtimestamp(float(ts), timezone.utc).astimezone(_IST).strftime("%H:%M:%S IST")
+    except Exception:
+        return str(ts)
 
 
 def escape_html(s):
@@ -173,11 +181,13 @@ def run_query(label, query, api_key, base, start, end):
 
 # ── downloads / email / schedules (aggregated) ───────────────────────────────
 
-def category_query(prefix):
+def category_query(prefix, excludes=()):
+    excl = "".join(f"| filter not($d.message:string.contains('{e}')) " for e in excludes)
     return ("source logs "
             f"| filter $l.subsystemname == '{SUBSYSTEM}' "
             "| filter $d.message:string.contains('API Exchange log') "
             f"| filter $d.message:string.contains('{prefix}') "
+            f"{excl}"
             f"| extract $d.message:string into $d.p using regexp(e=/{EXTRACT_RE}/) "
             "| filter $d.p.uri != null "
             "| redact $d.p.uri matching /\\b[0-9]+\\b/ to '*' "
@@ -197,8 +207,8 @@ def _field(r, *names):
     return None
 
 
-def fetch_category(key, prefix, api_key, base, start, end):
-    rows = run_query(f"doup_{key}", category_query(prefix), api_key, base, start, end)
+def fetch_category(key, prefix, excludes, api_key, base, start, end):
+    rows = run_query(f"doup_{key}", category_query(prefix, excludes), api_key, base, start, end)
     parsed = []
     for r in rows:
         path = _field(r, "path", "$d.p.path", "d.p.path") or ""
@@ -258,6 +268,21 @@ def _upload_finish_query():
             "| filter $d.p.uri != null "
             "| choose $m.timestamp:number as ts, $d.p.uri as uri, $d.p.status as status "
             "| limit 20000")
+
+
+def _upload_failures_query():
+    """uploadFile calls that failed outright (never even got a file id) — distinct from a file
+    that got a file id but whose bulk-import/email-alert completion call later errored."""
+    return ("source logs "
+            f"| filter $l.subsystemname == '{SUBSYSTEM}' "
+            "| filter $d.message:string.contains('API Exchange log') "
+            "| filter $d.message:string.contains('/uploadFile') "
+            f"| extract $d.message:string into $d.p using regexp(e=/{EXTRACT_RE}/) "
+            "| filter $d.p.uri != null "
+            "| filter $d.p.status:number >= 400 "
+            "| choose $m.timestamp:number as ts, $d.p.uri as uri, $d.p.client as client, "
+            "$d.p.status as status, $d.p.time as time_ms "
+            "| orderby ts desc | limit 500")
 
 
 def _num(v, default=0.0):
@@ -331,6 +356,34 @@ def _parse_finish_rows(rows):
     return out
 
 
+def _parse_failure_rows(rows):
+    """uploadFile calls with status >= 400 -> list of {ts, business_id, user_id, client,
+    status, time_ms}, newest first."""
+    out = []
+    for r in rows:
+        uri = r.get("uri") or r.get("$d.p.uri") or ""
+        ts = _ts_seconds(r.get("ts") or r.get("$m.timestamp"))
+        if not uri or not ts:
+            continue
+        client = r.get("client") or r.get("$d.p.client") or ""
+        status_raw = r.get("status") or r.get("$d.p.status") or 0
+        try:
+            status = int(float(status_raw))
+        except Exception:
+            continue
+        q = parse_qs(urlparse(uri).query)
+        out.append({
+            "ts": ts,
+            "business_id": (q.get("businessId") or [""])[0],
+            "user_id": (q.get("userId") or [""])[0],
+            "client": client,
+            "status": status,
+            "time_ms": _num(r.get("time_ms") or r.get("$d.p.time")),
+        })
+    out.sort(key=lambda x: x["ts"], reverse=True)
+    return out
+
+
 def _stitch_uploads(start_rows, fileid_rows, finish_map):
     """Greedy nearest-preceding match, O(n+m): both lists are ts-sorted, so for each fileid
     event the nearest unclaimed start within tolerance is just the most recent one in a sliding
@@ -372,11 +425,13 @@ def fetch_uploads(api_key, base, start, end):
     start_rows = _parse_start_rows(run_query("doup_upload_start", _upload_start_query(), api_key, base, start, end))
     fileid_rows = _parse_fileid_rows(run_query("doup_upload_fileid", _upload_fileid_query(), api_key, base, start, end))
     finish_map = _parse_finish_rows(run_query("doup_upload_finish", _upload_finish_query(), api_key, base, start, end))
+    failures = _parse_failure_rows(run_query("doup_upload_failures", _upload_failures_query(), api_key, base, start, end))
     files, orphan_fileids, unmatched_starts = _stitch_uploads(start_rows, fileid_rows, finish_map)
     return {
         "files": files,
         "orphan_fileids": orphan_fileids,       # "UPLOADED to cache" with no uploadFile call in window
         "unmatched_starts": unmatched_starts,    # uploadFile called but no file-id event seen (likely failed early)
+        "failures": failures,                    # uploadFile calls that errored outright (never got a file id)
     }
 
 
@@ -521,13 +576,25 @@ def _uploads_section(data):
 
     recent_rows = "".join(_row(f) for f in recent) or _empty_row(5, "No uploads in this window")
 
+    failures = data["failures"]
+
+    def _fail_row(r):
+        return (f"<tr><td>{_epoch_to_ist(r['ts'])}</td>"
+                f"<td>{escape_html(r['business_id'] or '')}</td>"
+                f"<td class='mono'>{escape_html(r['client'])}</td>"
+                f"<td>{status_badge(r['status'])}</td>"
+                f"<td>{fmt_ms(r['time_ms'])}</td></tr>")
+
+    failure_rows = "".join(_fail_row(r) for r in failures[:40]) or _empty_row(5, "No uploadFile failures in this window")
+
     return f"""
 <div class="card">
 <h2>Uploads</h2>
-<div class="stat-grid">
+<div class="stat-grid" style="grid-template-columns:repeat(6,1fr)">
   <div class="stat"><div class="num">{total:,}</div><div class="label">Files Uploaded</div></div>
   <div class="stat"><div class="num orange">{incomplete:,}</div><div class="label">Not Finished / Unmatched</div></div>
   <div class="stat"><div class="num red">{len(failed):,}</div><div class="label">Finished with Error</div></div>
+  <div class="stat"><div class="num red">{len(failures):,}</div><div class="label">uploadFile Failures</div></div>
   <div class="stat"><div class="num">{fmt_minutes(avg_ms)}</div><div class="label">Avg Flow Time</div></div>
   <div class="stat"><div class="num orange">{fmt_minutes(max_ms)}</div><div class="label">Max Flow Time</div></div>
 </div>
@@ -545,11 +612,16 @@ def _uploads_section(data):
     <tbody>{recent_rows}</tbody></table></div>
   </div>
 </div>
+<h3 style="font-size:13px;margin:12px 0 6px;color:#555">uploadFile Failures (status &ge; 400)</h3>
+<div class="scroll-table"><table>
+<thead><tr><th>Time (IST)</th><th>Business</th><th>Client</th><th>Status</th><th>Time Taken</th></tr></thead>
+<tbody>{failure_rows}</tbody></table></div>
 <p style="color:#999;font-size:11px;margin-top:8px">
 Flow time = time between the uploadFile request and the bulk-import/email-alert completion call for the same file id.
 {data['orphan_fileids']:,} "file id" events in this window couldn't be matched to an uploadFile call within
 {START_TO_FILEID_TOLERANCE_SEC}s (likely started just before the window) and are excluded;
-{data['unmatched_starts']:,} uploadFile calls had no matching file-id event (likely failed before persisting).
+{data['unmatched_starts']:,} uploadFile calls had no matching file-id event (likely failed before persisting, or
+are counted above under uploadFile Failures).
 </p>
 </div>"""
 
@@ -560,13 +632,13 @@ def generate(start_iso, end_iso, today, api_key=None, base=None):
     base = base or os.environ.get("CORALOGIX_BASE_URL", "https://api.cx498.coralogix.com")
 
     cat_rows = {}
-    for key, prefix, _label in CATEGORIES:
-        cat_rows[key] = fetch_category(key, prefix, api_key, base, start_iso, end_iso)
+    for key, prefix, _label, excludes in CATEGORIES:
+        cat_rows[key] = fetch_category(key, prefix, excludes, api_key, base, start_iso, end_iso)
 
     upload_data = fetch_uploads(api_key, base, start_iso, end_iso)
 
     generated_ts = datetime.now(_IST).strftime("%Y-%m-%d %H:%M:%S IST")
-    sections = "".join(_category_section(label, cat_rows[key]) for key, _prefix, label in CATEGORIES)
+    sections = "".join(_category_section(label, cat_rows[key]) for key, _prefix, label, _ex in CATEGORIES)
     uploads_html = _uploads_section(upload_data)
 
     completed = [f for f in upload_data["files"] if f["finish_ts"] is not None]
@@ -580,7 +652,7 @@ def generate(start_iso, end_iso, today, api_key=None, base=None):
                 "total": sum(r["cnt"] for r in cat_rows[key]),
                 "errors": sum(r["cnt"] for r in cat_rows[key] if r["status"] >= 400),
             }
-            for key, _p, _l in CATEGORIES
+            for key, _p, _l, _ex in CATEGORIES
         },
         "uploads_total": len(upload_data["files"]),
         "uploads_incomplete": len(upload_data["files"]) - len(completed),
