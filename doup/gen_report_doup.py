@@ -128,10 +128,15 @@ def run_query(label, query, api_key, base, start, end):
         return []
 
     results = []
+    saw_error = False
     for line in raw.strip().splitlines():
         try:
             obj = json.loads(line.strip())
         except Exception:
+            continue
+        if obj.get("error"):
+            saw_error = True
+            print(f"[{label}] Query error: {obj['error']}", flush=True)
             continue
         rows = (obj.get("response", {}).get("results", {}) or {}).get("results")
         if rows is None:
@@ -148,6 +153,11 @@ def run_query(label, query, api_key, base, start, end):
                     continue
             results.append(ud)
     print(f"[{label}] {len(results)} rows", flush=True)
+    if not results and not saw_error:
+        # 0 rows with no explicit error could mean genuinely no matching logs, or a query that
+        # compiled but silently filtered everything (bad field name, bad regex, etc) — this dump
+        # is what tells the two apart from the Actions log, since we can't inspect Coralogix directly.
+        print(f"[{label}] 0 rows parsed, raw response head: {raw[:500]!r}", flush=True)
     return results
 
 
@@ -232,12 +242,22 @@ def _num(v, default=0.0):
         return default
 
 
+def _ts_seconds(v):
+    """$m.timestamp:number comes back as epoch at whatever sub-second precision Coralogix
+    stores (nanoseconds, per its docs) — normalize down to plain epoch seconds so
+    START_TO_FILEID_TOLERANCE_SEC and flow_ms math are comparing like units."""
+    ts = _num(v)
+    while ts > 1e12:
+        ts /= 1000.0
+    return ts
+
+
 def _parse_start_rows(rows):
     """uploadFile calls -> {ts, business_id, user_id, module_name}, sorted by ts, unmatched flag."""
     out = []
     for r in rows:
         uri = r.get("uri") or r.get("$d.p.uri") or ""
-        ts = _num(r.get("ts") or r.get("$m.timestamp"))
+        ts = _ts_seconds(r.get("ts") or r.get("$m.timestamp"))
         if not uri or not ts:
             continue
         q = parse_qs(urlparse(uri).query)
@@ -254,7 +274,7 @@ def _parse_start_rows(rows):
 def _parse_fileid_rows(rows):
     out = []
     for r in rows:
-        ts = _num(r.get("ts") or r.get("$m.timestamp"))
+        ts = _ts_seconds(r.get("ts") or r.get("$m.timestamp"))
         file_id = r.get("file_id") or r.get("$d.p.fileId") or ""
         if not file_id or not ts:
             continue
@@ -271,7 +291,7 @@ def _parse_finish_rows(rows):
     out = {}
     for r in rows:
         uri = r.get("uri") or r.get("$d.p.uri") or ""
-        ts = _num(r.get("ts") or r.get("$m.timestamp"))
+        ts = _ts_seconds(r.get("ts") or r.get("$m.timestamp"))
         status_raw = r.get("status") or r.get("$d.p.status") or 0
         m = _FILE_ID_IN_PATH.search(uri)
         if not m or not ts:
