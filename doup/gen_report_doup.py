@@ -439,7 +439,32 @@ def _stitch_uploads(start_rows, fileid_rows, finish_map):
     return files, orphan_fileids, unmatched_starts
 
 
+def _diag_upload_coverage(api_key, base, start, end):
+    """One-off diagnostic: compares 'uploadFile' anywhere in the message vs. the stricter
+    'API Exchange log' + '/uploadFile' pre-extraction match, to localize a gap between our
+    parsed total and an external ground truth (a DB count came in at 527 vs 458 parsed here).
+    If the two numbers match the row count _upload_start_query returns, the gap isn't in our
+    filtering/extraction — it's that Coralogix itself has fewer '/uploadFile' log lines than
+    the DB has persisted files for the same window (different log path, window mismatch, etc)."""
+    broad = ("source logs "
+             f"| filter $l.subsystemname == '{SUBSYSTEM}' "
+             "| filter $d.message:string.contains('uploadFile') "
+             "| choose $m.timestamp:number as ts "
+             "| limit 20000")
+    pre_extract = ("source logs "
+                   f"| filter $l.subsystemname == '{SUBSYSTEM}' "
+                   "| filter $d.message:string.contains('API Exchange log') "
+                   "| filter $d.message:string.contains('/uploadFile') "
+                   "| choose $m.timestamp:number as ts "
+                   "| limit 20000")
+    n_broad = len(run_query("diag_uploadFile_broad", broad, api_key, base, start, end))
+    n_pre = len(run_query("diag_uploadFile_preextract", pre_extract, api_key, base, start, end))
+    print(f"[diag] 'uploadFile' anywhere in message (any subsystem log line): {n_broad}; "
+          f"'API Exchange log' containing '/uploadFile' (pre-extraction): {n_pre}", flush=True)
+
+
 def fetch_uploads(api_key, base, start, end):
+    _diag_upload_coverage(api_key, base, start, end)
     start_rows = _parse_start_rows(run_query("doup_upload_start", _upload_start_query(), api_key, base, start, end))
     fileid_rows = _parse_fileid_rows(run_query("doup_upload_fileid", _upload_fileid_query(), api_key, base, start, end))
     finish_map = _parse_finish_rows(run_query("doup_upload_finish", _upload_finish_query(), api_key, base, start, end))
