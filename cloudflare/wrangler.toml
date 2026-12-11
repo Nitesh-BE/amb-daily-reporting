@@ -8,6 +8,7 @@ EXCLUDE_TEAMS  = "1851899910"     # org-wide "Everyone" team — never post the 
 DAILY_AT       = "10:00"          # IST send time (HH:MM, weekdays); verify +20m, alert +40m
 MCP_CHANNEL    = "C0C6XSPQP8W"     # #amb-daily-report: the only channel where MCP usage reports can be requested
 SLACK_DAILY    = "on"             # weekday daily → every Slack channel the bot is in
+DOUP_DAILY     = "on"             # weekday 10:00 IST doup report → same Slack channels as the AMB daily
 RC_ENABLED     = "off"            # RingCentral retired (Oct 2026): no RC polling, webhook or daily
 WEBHOOK_URL    = "https://amb-daily-reporting.maddala-nitesh.workers.dev/"  # RingCentral pushes events here (instant)
 

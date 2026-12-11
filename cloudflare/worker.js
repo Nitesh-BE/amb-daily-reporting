@@ -156,6 +156,15 @@ async function maybeRunDaily(env) {
   const date = ist.toISOString().slice(0, 10);            // YYYY-MM-DD (IST)
   const TTL = { expirationTtl: 2 * 24 * 3600 };
 
+  // doup daily — once per IST weekday at/after DAILY_AT, to the same Slack channels
+  // as the Ambassador daily. Own KV flag, so it never affects the AMB phases below.
+  if (env.DOUP_DAILY === "on" && !(await env.LASTSEEN.get(`doupsent:${date}`))) {
+    await env.LASTSEEN.put(`doupsent:${date}`, String(Date.now()), TTL);   // set first: never double-send
+    for (const ch of await dailyTargets(env)) {
+      if (/^[CG]/.test(ch)) await dispatchDoup(env, 24, ch);
+    }
+  }
+
   // Phase A — send once, at/after 10:00
   if (!(await env.LASTSEEN.get(`dsent:${date}`))) {
     for (const team of await dailyTargets(env)) {
