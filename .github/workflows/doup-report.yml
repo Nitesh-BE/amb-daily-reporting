@@ -1,0 +1,56 @@
+name: doup Usage Report
+
+# On demand only: the Cloudflare Worker dispatches this when someone runs /doup in Slack.
+# Separate from the Ambassador (daily-report*.yml) and MCP (mcp-report.yml) pipelines.
+
+on:
+  workflow_dispatch:
+    inputs:
+      lookback_hours:
+        description: "Report window in hours (default 24)"
+        required: false
+        default: "24"
+      channel:
+        description: "Slack channel id to post to"
+        required: true
+
+concurrency:
+  group: doup-report-${{ github.event.inputs.channel }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Generate doup usage report and post to Slack
+        env:
+          CORALOGIX_API_KEY:  ${{ secrets.CORALOGIX_API_KEY }}
+          CORALOGIX_BASE_URL: ${{ secrets.CORALOGIX_BASE_URL }}
+          SLACK_BOT_TOKEN:    ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_CHANNEL_ID:   ${{ github.event.inputs.channel }}
+          LOOKBACK_HOURS:     ${{ github.event.inputs.lookback_hours }}
+        run: python doup/doup_runner.py
+
+      # never leave a request hanging on "generating…": say so in the channel if the run dies
+      - name: Tell Slack if the run failed or was cancelled
+        if: failure() || cancelled()
+        env:
+          SLACK_BOT_TOKEN:  ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_CHANNEL_ID: ${{ github.event.inputs.channel }}
+          RUN_URL:          ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -f "$RUNNER_TEMP/doup_reported" ] && exit 0      # the script already told Slack what went wrong
+          text="❌ the doup usage report did not finish. Please try again. Run log: <${RUN_URL}|GitHub Actions>"
+          curl -s -X POST https://slack.com/api/chat.postMessage \
+            -H "Authorization: Bearer $SLACK_BOT_TOKEN" -H "Content-Type: application/json; charset=utf-8" \
+            --data "$(python3 -c 'import json,os,sys; print(json.dumps({"channel": os.environ["SLACK_CHANNEL_ID"], "text": sys.argv[1]}))' "$text")" > /dev/null

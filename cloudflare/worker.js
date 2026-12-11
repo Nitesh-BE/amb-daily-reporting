@@ -8,9 +8,11 @@
 // Multi-team: watches every team in WATCHED_TEAMS; each report posts back to the
 // team the command came from. Daily (10:00 IST) posts to DAILY_GROUP_ID.
 //
-// Slack: /gr is a Slack slash command POSTed to /slack/command (signed with
+// Slack: /gr, /mcp and /doup are Slack slash commands POSTed to /slack/command (signed with
 // SLACK_SIGNING_SECRET). Slack channel ids (C…/G…) route to Slack, numeric
 // ids to RingCentral, so both platforms run side by side during the cutover.
+// /doup analyses doup's downloads/email/schedules/uploads, all from Coralogix —
+// see .github/workflows/doup-report.yml and doup/.
 
 export default {
   async scheduled(event, env, ctx) {
@@ -396,6 +398,7 @@ async function handleSlackCommand(request, env, ctx) {
   if (!(await verifySlack(env, request, body))) return new Response("bad signature", { status: 401 });
   const form = new URLSearchParams(body);
   if (form.get("command") === "/mcp") return handleMcpCommand(form, env);
+  if (form.get("command") === "/doup") return handleDoupCommand(form, env, ctx);
   const channel = form.get("channel_id") || "";
   const cmd = parseCommand(`/gr ${form.get("text") || ""}`);
   const reply = (text, inChannel = true) => new Response(
@@ -417,6 +420,46 @@ async function handleSlackCommand(request, env, ctx) {
   return reply(`👀 Got it — generating your report${win} now, it'll be here in a few minutes…`);
 }
 
+
+// /doup [6h | 2d] — downloads/email/schedules (Coralogix) + uploads (DB) usage analysis.
+// No "in Xm" scheduling (unlike /gr) — on-demand only, same channel-membership rules as /gr.
+async function handleDoupCommand(form, env, ctx) {
+  const channel = form.get("channel_id") || "";
+  const cmd = parseCommand(`/gr ${form.get("text") || ""}`);   // reuses /gr's lookback-window parsing
+  const reply = (text, inChannel = true) => new Response(
+    JSON.stringify({ response_type: inChannel ? "in_channel" : "ephemeral", text }),
+    { headers: { "Content-Type": "application/json" } });
+
+  if (!channel.startsWith("C") && !channel.startsWith("G")) {
+    return reply("Please run `/doup` in a channel (not a DM), after `/invite @AMB Daily Reporting`.", false);
+  }
+  if (!(await slackMemberChannels(env)).includes(channel)) {
+    return reply("I'm not in this channel yet — run `/invite @AMB Daily Reporting` first, then `/doup` again.", false);
+  }
+  if (cmd.delayMin > 0) {
+    return reply("`/doup` doesn't support `in Xm` scheduling yet — drop that and try again, e.g. `/doup 6h`.", false);
+  }
+  ctx.waitUntil(dispatchDoup(env, cmd.lookbackH, channel));
+  const win = cmd.lookbackH === 24 ? "" : ` (last ${cmd.lookbackH}h)`;
+  return reply(`👀 Got it — analysing doup downloads/email/schedules/uploads${win} now, it'll be here in a few minutes…`);
+}
+
+async function dispatchDoup(env, hours, channel) {
+  if (!env.GITHUB_TOKEN) return false;
+  const repo = env.GITHUB_REPO || "Nitesh-BE/amb-daily-reporting";
+  const resp = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/doup-report.yml/dispatches`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "amb-bot-worker",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ ref: "main", inputs: { lookback_hours: String(Math.round(hours)), channel } }),
+  });
+  return resp.ok;
+}
 
 // ── ReportPulse MCP usage report: button → form → GitHub workflow ───────────
 // Everything here is locked to MCP_CHANNEL (#amb-daily-report). The Ambassador

@@ -1,0 +1,561 @@
+#!/usr/bin/env python3
+"""doup usage analysis: downloads / email / schedules / uploads — all from Coralogix.
+
+Downloads, email and schedules go through the same "API Exchange log [ HTTP Method : ...;
+URI : ...; Client : ...; Status : ...; Time Taken : ...ms ]" line on subsystem
+'doup-v2-service-java-backend', bucketed by URI prefix.
+
+Uploads are asynchronous and have no single log line with both a file id and a duration, so
+the flow is stitched together from three signals, joined by file id / nearest timestamp:
+  1. start  — "API Exchange log [...URI : /doup/upload/{businessId}/uploadFile?...]"
+              (has businessId/userId/moduleName in the query string, but no file id yet —
+              the id is only in the HTTP response body)
+  2. file id — "Pushing file status UPLOADED to the cache for file id <id>", logged moments
+              later in the same request, which is what ties a file id back to a start event
+  3. finish — "API Exchange log [...URI : /doup/upload/bulk-import/email-alert/<id>...]",
+              called once background processing completes
+
+Called by doup_runner.py:  html, summary = generate(start_iso, end_iso, today)
+"""
+import json
+import os
+import re
+import time
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse, parse_qs
+
+import requests
+
+SUBSYSTEM = "doup-v2-service-java-backend"
+SLOW_MS = 5000  # calls slower than this are flagged in the "Slow Calls" table — no per-endpoint
+                # configured timeout exists for doup (unlike Ambassador's CONFIGURED_TIMEOUTS), so
+                # this is one flat threshold across downloads/email/schedules.
+
+CATEGORIES = [
+    ("download", "/doup/download/", "Downloads"),
+    ("email", "/doup/email/", "Email"),
+    ("schedule", "/doup/schedule/", "Schedules"),
+]
+
+# start → file-id events must be within this many seconds to be paired (same request handling
+# the sample showed a 186ms uploadFile call, so a few seconds of slack covers real variance
+# without pairing across unrelated uploads).
+START_TO_FILEID_TOLERANCE_SEC = 15
+
+STATUS_LABELS = {
+    400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found",
+    408: "Timeout", 409: "Conflict", 422: "Unprocessable", 429: "Rate Limited",
+    500: "Internal Server Error", 502: "Bad Gateway", 503: "Service Unavailable", 504: "Gateway Timeout",
+}
+
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _to_ist(iso_z):
+    try:
+        return (datetime.strptime(iso_z, "%Y-%m-%dT%H:%M:%SZ")
+                .replace(tzinfo=timezone.utc).astimezone(_IST).strftime("%Y-%m-%d %H:%M IST"))
+    except Exception:
+        return iso_z
+
+
+def escape_html(s):
+    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def fmt_ms(ms):
+    try:
+        ms = float(ms)
+        return f"{ms/1000:.1f}s" if ms >= 1000 else f"{int(ms)}ms"
+    except Exception:
+        return str(ms)
+
+
+def status_badge(code):
+    try:
+        code = int(code)
+    except Exception:
+        return f'<span class="badge badge-gray">{escape_html(code)}</span>'
+    label = STATUS_LABELS.get(code, "")
+    text = f"{code} {label}" if label else str(code)
+    cls = "badge-purple" if code in (408, 504) else "badge-red" if code >= 500 else "badge-orange" if code >= 400 else "badge-gray"
+    return f'<span class="badge {cls}">{text}</span>'
+
+
+# ── Coralogix ──────────────────────────────────────────────────────────────
+
+EXTRACT_RE = (r"HTTP Method : (?<method>\S+); URI : (?<uri>.*?); Client : (?<client>\S+); "
+              r"Status : (?<status>\d+); Time Taken : (?<time>\d+) ms")
+
+
+def run_query(label, query, api_key, base, start, end):
+    print(f"[{label}] Submitting...", flush=True)
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    payload = {"query": query, "syntax": "QUERY_SYNTAX_DATAPRIME", "startDate": start, "endDate": end}
+    try:
+        r = requests.post(f"{base}/api/v1/dataprime/background-query", headers=headers, json=payload, timeout=30)
+        r.raise_for_status()
+        qid = r.json().get("queryId")
+    except Exception as e:
+        print(f"[{label}] Submit failed: {e}", flush=True)
+        return []
+    if not qid:
+        print(f"[{label}] No queryId", flush=True)
+        return []
+
+    print(f"[{label}] queryId={qid}, polling...", flush=True)
+    deadline = time.time() + 300
+    while time.time() < deadline:
+        time.sleep(5)
+        try:
+            sr = requests.post(f"{base}/api/v1/dataprime/background-query/status",
+                               headers=headers, json={"queryId": qid}, timeout=30)
+            if "terminated" in sr.text.lower():
+                break
+        except Exception as e:
+            print(f"[{label}] Poll error: {e}", flush=True)
+    else:
+        print(f"[{label}] Timed out", flush=True)
+        return []
+
+    print(f"[{label}] Fetching results...", flush=True)
+    try:
+        dr = requests.post(f"{base}/api/v1/dataprime/background-query/data",
+                           headers=headers, json={"queryId": qid}, timeout=60)
+        raw = dr.text
+    except Exception as e:
+        print(f"[{label}] Fetch failed: {e}", flush=True)
+        return []
+
+    results = []
+    for line in raw.strip().splitlines():
+        try:
+            obj = json.loads(line.strip())
+        except Exception:
+            continue
+        rows = (obj.get("response", {}).get("results", {}) or {}).get("results")
+        if rows is None:
+            continue
+        for row in rows:
+            ud = row.get("userData")
+            if ud is None:
+                results.append(row)
+                continue
+            if isinstance(ud, str):
+                try:
+                    ud = json.loads(ud)
+                except Exception:
+                    continue
+            results.append(ud)
+    print(f"[{label}] {len(results)} rows", flush=True)
+    return results
+
+
+# ── downloads / email / schedules (aggregated) ───────────────────────────────
+
+def category_query(prefix):
+    return ("source logs "
+            f"| filter $l.subsystemname == '{SUBSYSTEM}' "
+            "| filter $d.message:string.contains('API Exchange log') "
+            f"| filter $d.message:string.contains('{prefix}') "
+            f"| extract $d.message:string into $d.p using regexp(e=/{EXTRACT_RE}/) "
+            "| filter $d.p.uri != null "
+            "| redact $d.p.uri matching /\\b[0-9]+\\b/ to '*' "
+            "| create $d.p.path from splitParts($d.p.uri, '?', 1) "
+            "| groupby $d.p.path, $d.p.status aggregate count() as cnt, "
+            "avg($d.p.time:number) as avg_ms, max($d.p.time:number) as max_ms "
+            "| orderby cnt desc | limit 300")
+
+
+def fetch_category(key, prefix, api_key, base, start, end):
+    rows = run_query(f"doup_{key}", category_query(prefix), api_key, base, start, end)
+    parsed = []
+    for r in rows:
+        path = r.get("path") or r.get("$d.p.path") or ""
+        status_raw = r.get("status") or r.get("$d.p.status") or 0
+        cnt = int(float(r.get("cnt") or r.get("count") or 0))
+        try:
+            status = int(float(status_raw))
+        except Exception:
+            continue
+        try:
+            avg_ms = float(r.get("avg_ms") or 0)
+        except Exception:
+            avg_ms = 0
+        try:
+            max_ms = float(r.get("max_ms") or 0)
+        except Exception:
+            max_ms = 0
+        if path and cnt >= 1:
+            parsed.append({"path": path, "status": status, "cnt": cnt, "avg_ms": avg_ms, "max_ms": max_ms})
+    return parsed
+
+
+# ── uploads (row-level, stitched together) ────────────────────────────────────
+
+def _upload_start_query():
+    return ("source logs "
+            f"| filter $l.subsystemname == '{SUBSYSTEM}' "
+            "| filter $d.message:string.contains('API Exchange log') "
+            "| filter $d.message:string.contains('/uploadFile') "
+            f"| extract $d.message:string into $d.p using regexp(e=/{EXTRACT_RE}/) "
+            "| filter $d.p.uri != null "
+            "| choose $m.timestamp:number as ts, $d.p.uri as uri, $d.p.status as status "
+            "| limit 20000")
+
+
+def _upload_fileid_query():
+    return ("source logs "
+            f"| filter $l.subsystemname == '{SUBSYSTEM}' "
+            "| filter $d.message:string.contains('Pushing file status UPLOADED to the cache for file id') "
+            r"| extract $d.message:string into $d.p using regexp(e=/file id\s+(?<fileId>\d+)/) "
+            "| filter $d.p.fileId != null "
+            "| choose $m.timestamp:number as ts, $d.p.fileId as file_id "
+            "| limit 20000")
+
+
+def _upload_finish_query():
+    return ("source logs "
+            f"| filter $l.subsystemname == '{SUBSYSTEM}' "
+            "| filter $d.message:string.contains('API Exchange log') "
+            "| filter $d.message:string.contains('/bulk-import/email-alert/') "
+            f"| extract $d.message:string into $d.p using regexp(e=/{EXTRACT_RE}/) "
+            "| filter $d.p.uri != null "
+            "| choose $m.timestamp:number as ts, $d.p.uri as uri, $d.p.status as status "
+            "| limit 20000")
+
+
+def _num(v, default=0.0):
+    try:
+        return float(v)
+    except Exception:
+        return default
+
+
+def _parse_start_rows(rows):
+    """uploadFile calls -> {ts, business_id, user_id, module_name}, sorted by ts, unmatched flag."""
+    out = []
+    for r in rows:
+        uri = r.get("uri") or r.get("$d.p.uri") or ""
+        ts = _num(r.get("ts") or r.get("$m.timestamp"))
+        if not uri or not ts:
+            continue
+        q = parse_qs(urlparse(uri).query)
+        out.append({
+            "ts": ts,
+            "business_id": (q.get("businessId") or [""])[0],
+            "user_id": (q.get("userId") or [""])[0],
+            "module_name": (q.get("moduleName") or [""])[0],
+        })
+    out.sort(key=lambda x: x["ts"])
+    return out
+
+
+def _parse_fileid_rows(rows):
+    out = []
+    for r in rows:
+        ts = _num(r.get("ts") or r.get("$m.timestamp"))
+        file_id = r.get("file_id") or r.get("$d.p.fileId") or ""
+        if not file_id or not ts:
+            continue
+        out.append({"ts": ts, "file_id": str(file_id)})
+    out.sort(key=lambda x: x["ts"])
+    return out
+
+
+_FILE_ID_IN_PATH = re.compile(r"/bulk-import/email-alert/(\d+)")
+
+
+def _parse_finish_rows(rows):
+    """finish calls -> {file_id: (ts, status)}. If a file id fires more than once, keep the first."""
+    out = {}
+    for r in rows:
+        uri = r.get("uri") or r.get("$d.p.uri") or ""
+        ts = _num(r.get("ts") or r.get("$m.timestamp"))
+        status_raw = r.get("status") or r.get("$d.p.status") or 0
+        m = _FILE_ID_IN_PATH.search(uri)
+        if not m or not ts:
+            continue
+        file_id = m.group(1)
+        if file_id not in out or ts < out[file_id][0]:
+            try:
+                status = int(float(status_raw))
+            except Exception:
+                status = 0
+            out[file_id] = (ts, status)
+    return out
+
+
+def _stitch_uploads(start_rows, fileid_rows, finish_map):
+    """Greedy nearest-preceding match, O(n+m): both lists are ts-sorted, so for each fileid
+    event the nearest unclaimed start within tolerance is just the most recent one in a sliding
+    window — no event is ever re-scanned once it falls out of the window. Returns a list of
+    per-file upload records."""
+    files = []
+    window = []   # unmatched start events with start.ts <= current fileid.ts, ts ascending
+    start_idx = 0
+    orphan_fileids = 0
+    matched = 0
+
+    for fe in fileid_rows:
+        while start_idx < len(start_rows) and start_rows[start_idx]["ts"] <= fe["ts"]:
+            window.append(start_rows[start_idx])
+            start_idx += 1
+        while window and fe["ts"] - window[0]["ts"] > START_TO_FILEID_TOLERANCE_SEC:
+            window.pop(0)   # too old to ever match this or any later (larger-ts) fileid event
+        if not window:
+            orphan_fileids += 1
+            continue
+        se = window.pop()   # nearest preceding = most recent eligible start = smallest gap
+        matched += 1
+        finish = finish_map.get(fe["file_id"])
+        files.append({
+            "file_id": fe["file_id"],
+            "business_id": se["business_id"],
+            "user_id": se["user_id"],
+            "module_name": se["module_name"],
+            "start_ts": se["ts"],
+            "finish_ts": finish[0] if finish else None,
+            "finish_status": finish[1] if finish else None,
+            "flow_ms": (finish[0] - se["ts"]) * 1000 if finish else None,
+        })
+    unmatched_starts = len(start_rows) - matched
+    return files, orphan_fileids, unmatched_starts
+
+
+def fetch_uploads(api_key, base, start, end):
+    start_rows = _parse_start_rows(run_query("doup_upload_start", _upload_start_query(), api_key, base, start, end))
+    fileid_rows = _parse_fileid_rows(run_query("doup_upload_fileid", _upload_fileid_query(), api_key, base, start, end))
+    finish_map = _parse_finish_rows(run_query("doup_upload_finish", _upload_finish_query(), api_key, base, start, end))
+    files, orphan_fileids, unmatched_starts = _stitch_uploads(start_rows, fileid_rows, finish_map)
+    return {
+        "files": files,
+        "orphan_fileids": orphan_fileids,       # "UPLOADED to cache" with no uploadFile call in window
+        "unmatched_starts": unmatched_starts,    # uploadFile called but no file-id event seen (likely failed early)
+    }
+
+
+# ── report assembly ───────────────────────────────────────────────────────────
+
+CSS = """
+* {margin:0;padding:0;box-sizing:border-box}
+body {font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f5f5f5;color:#333;padding:20px;font-size:13px}
+.container {max-width:1400px;margin:0 auto}
+h1 {color:#1a1a2e;margin-bottom:5px;font-size:22px}
+.subtitle {color:#666;margin-bottom:20px;font-size:13px}
+.card {background:#fff;border-radius:8px;padding:20px;margin-bottom:16px;box-shadow:0 1px 3px rgba(0,0,0,0.1)}
+.card h2 {color:#1a1a2e;font-size:16px;margin-bottom:12px;border-bottom:2px solid #2980b9;padding-bottom:8px}
+table {width:100%;border-collapse:collapse;font-size:12px}
+th {background:#2c3e50;color:#fff;padding:6px 8px;text-align:left;font-weight:500;position:sticky;top:0}
+td {padding:5px 8px;border-bottom:1px solid #eee}
+tr:hover td {background:#f8f9fa}
+.badge {display:inline-block;padding:2px 8px;border-radius:12px;font-size:10px;font-weight:600}
+.badge-red {background:#fde8e8;color:#e74c3c} .badge-orange {background:#fef3e2;color:#e67e22}
+.badge-purple {background:#f3e8fd;color:#8e44ad} .badge-gray {background:#f0f0f0;color:#666}
+.stat-grid {display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:16px}
+.stat {text-align:center;padding:12px;background:#f8f9fa;border-radius:8px}
+.stat .num {font-size:24px;font-weight:700;color:#2980b9}
+.stat .num.red {color:#e74c3c} .stat .num.orange {color:#e67e22}
+.stat .label {font-size:11px;color:#666;margin-top:4px}
+.mono {font-family:monospace;font-size:11px;word-break:break-all}
+.scroll-table {max-height:420px;overflow-y:auto}
+@media print { body{background:#fff} .card{box-shadow:none;border:1px solid #ddd;page-break-inside:avoid} .scroll-table{max-height:none;overflow:visible} }
+"""
+
+
+def _empty_row(cols, msg="No data"):
+    return f'<tr><td colspan="{cols}" style="text-align:center;color:#999">{msg}</td></tr>'
+
+
+def _category_section(label, rows):
+    total = sum(r["cnt"] for r in rows)
+    errors = sum(r["cnt"] for r in rows if r["status"] >= 400)
+    err_pct = round(errors / total * 100, 1) if total else 0
+    weighted_avg = round(sum(r["cnt"] * r["avg_ms"] for r in rows) / total, 0) if total else 0
+    max_ms = max((r["max_ms"] for r in rows), default=0)
+
+    by_path = {}
+    for r in rows:
+        p = by_path.setdefault(r["path"], {"cnt": 0, "errors": 0, "max_ms": 0})
+        p["cnt"] += r["cnt"]
+        p["max_ms"] = max(p["max_ms"], r["max_ms"])
+        if r["status"] >= 400:
+            p["errors"] += r["cnt"]
+    endpoints = sorted(by_path.items(), key=lambda kv: kv[1]["cnt"], reverse=True)[:30]
+
+    by_status = {}
+    for r in rows:
+        by_status[r["status"]] = by_status.get(r["status"], 0) + r["cnt"]
+    status_sorted = sorted(by_status.items(), key=lambda kv: kv[1], reverse=True)
+
+    slow = sorted([r for r in rows if r["max_ms"] > SLOW_MS], key=lambda r: r["max_ms"], reverse=True)[:20]
+
+    ep_rows = "".join(
+        f"<tr><td class='mono'>{escape_html(p)}</td><td>{d['cnt']:,}</td>"
+        f"<td>{d['errors']:,}</td><td>{round(d['max_ms']):,}ms</td></tr>"
+        for p, d in endpoints
+    ) or _empty_row(4)
+
+    status_rows = "".join(
+        f"<tr><td>{status_badge(code)}</td><td>{cnt:,}</td>"
+        f"<td>{round(cnt/total*100,1) if total else 0}%</td></tr>"
+        for code, cnt in status_sorted
+    ) or _empty_row(3)
+
+    slow_rows = "".join(
+        f"<tr><td class='mono'>{escape_html(r['path'])}</td><td>{status_badge(r['status'])}</td>"
+        f"<td>{r['cnt']:,}</td><td>{fmt_ms(r['max_ms'])}</td></tr>"
+        for r in slow
+    ) or _empty_row(4, "No calls over " + fmt_ms(SLOW_MS))
+
+    return f"""
+<div class="card">
+<h2>{escape_html(label)}</h2>
+<div class="stat-grid">
+  <div class="stat"><div class="num">{total:,}</div><div class="label">Total Requests</div></div>
+  <div class="stat"><div class="num red">{errors:,}</div><div class="label">Errors (4xx+5xx)</div></div>
+  <div class="stat"><div class="num orange">{err_pct}%</div><div class="label">Error Rate</div></div>
+  <div class="stat"><div class="num">{fmt_ms(weighted_avg)}</div><div class="label">Avg Response Time</div></div>
+  <div class="stat"><div class="num orange">{fmt_ms(max_ms)}</div><div class="label">Max Response Time</div></div>
+</div>
+<div style="display:flex;gap:16px;flex-wrap:wrap">
+  <div style="flex:2;min-width:360px">
+    <h3 style="font-size:13px;margin-bottom:6px;color:#555">Top Endpoints</h3>
+    <div class="scroll-table"><table>
+    <thead><tr><th>Endpoint (ids redacted)</th><th>Count</th><th>Errors</th><th>Max Time</th></tr></thead>
+    <tbody>{ep_rows}</tbody></table></div>
+  </div>
+  <div style="flex:1;min-width:220px">
+    <h3 style="font-size:13px;margin-bottom:6px;color:#555">Status Codes</h3>
+    <div class="scroll-table"><table>
+    <thead><tr><th>Status</th><th>Count</th><th>%</th></tr></thead>
+    <tbody>{status_rows}</tbody></table></div>
+  </div>
+</div>
+<h3 style="font-size:13px;margin:12px 0 6px;color:#555">Slow Calls (&gt;{fmt_ms(SLOW_MS)})</h3>
+<div class="scroll-table"><table>
+<thead><tr><th>Endpoint</th><th>Status</th><th>Count</th><th>Max Time</th></tr></thead>
+<tbody>{slow_rows}</tbody></table></div>
+</div>"""
+
+
+def _uploads_section(data):
+    files = data["files"]
+    total = len(files)
+    completed = [f for f in files if f["finish_ts"] is not None]
+    incomplete = total - len(completed)
+    durations = [f["flow_ms"] for f in completed]
+    avg_ms = round(sum(durations) / len(durations), 0) if durations else 0
+    max_ms = max(durations, default=0)
+    failed = [f for f in completed if f["finish_status"] and f["finish_status"] >= 400]
+
+    by_business = {}
+    for f in files:
+        b = f["business_id"] or "Unknown"
+        d = by_business.setdefault(b, {"cnt": 0, "durations": []})
+        d["cnt"] += 1
+        if f["flow_ms"] is not None:
+            d["durations"].append(f["flow_ms"])
+    biz_sorted = sorted(by_business.items(), key=lambda kv: kv[1]["cnt"], reverse=True)[:30]
+    biz_rows = "".join(
+        f"<tr><td>{escape_html(b)}</td><td>{d['cnt']:,}</td>"
+        f"<td>{fmt_ms(sum(d['durations'])/len(d['durations'])) if d['durations'] else '—'}</td>"
+        f"<td>{fmt_ms(max(d['durations'])) if d['durations'] else '—'}</td></tr>"
+        for b, d in biz_sorted
+    ) or _empty_row(4)
+
+    recent = sorted(files, key=lambda f: f["start_ts"], reverse=True)[:40]
+
+    def _row(f):
+        status = "⏳ in progress / not finished in window" if f["finish_ts"] is None else status_badge(f["finish_status"])
+        dur = fmt_ms(f["flow_ms"]) if f["flow_ms"] is not None else "—"
+        return (f"<tr><td class='mono'>{escape_html(f['file_id'])}</td>"
+                f"<td>{escape_html(f['business_id'] or '')}</td>"
+                f"<td>{escape_html(f['module_name'] or '')}</td>"
+                f"<td>{dur}</td><td>{status}</td></tr>")
+
+    recent_rows = "".join(_row(f) for f in recent) or _empty_row(5, "No uploads in this window")
+
+    return f"""
+<div class="card">
+<h2>Uploads</h2>
+<div class="stat-grid">
+  <div class="stat"><div class="num">{total:,}</div><div class="label">Files Uploaded</div></div>
+  <div class="stat"><div class="num orange">{incomplete:,}</div><div class="label">Not Finished / Unmatched</div></div>
+  <div class="stat"><div class="num red">{len(failed):,}</div><div class="label">Finished with Error</div></div>
+  <div class="stat"><div class="num">{fmt_ms(avg_ms)}</div><div class="label">Avg Flow Time</div></div>
+  <div class="stat"><div class="num orange">{fmt_ms(max_ms)}</div><div class="label">Max Flow Time</div></div>
+</div>
+<div style="display:flex;gap:16px;flex-wrap:wrap">
+  <div style="flex:1;min-width:260px">
+    <h3 style="font-size:13px;margin-bottom:6px;color:#555">By Business</h3>
+    <div class="scroll-table"><table>
+    <thead><tr><th>Business ID</th><th>Files</th><th>Avg Flow Time</th><th>Max Flow Time</th></tr></thead>
+    <tbody>{biz_rows}</tbody></table></div>
+  </div>
+  <div style="flex:2;min-width:360px">
+    <h3 style="font-size:13px;margin-bottom:6px;color:#555">Most Recent Uploads</h3>
+    <div class="scroll-table"><table>
+    <thead><tr><th>File ID</th><th>Business</th><th>Module</th><th>Flow Time</th><th>Completion</th></tr></thead>
+    <tbody>{recent_rows}</tbody></table></div>
+  </div>
+</div>
+<p style="color:#999;font-size:11px;margin-top:8px">
+Flow time = time between the uploadFile request and the bulk-import/email-alert completion call for the same file id.
+{data['orphan_fileids']:,} "file id" events in this window couldn't be matched to an uploadFile call within
+{START_TO_FILEID_TOLERANCE_SEC}s (likely started just before the window) and are excluded;
+{data['unmatched_starts']:,} uploadFile calls had no matching file-id event (likely failed before persisting).
+</p>
+</div>"""
+
+
+def generate(start_iso, end_iso, today, api_key=None, base=None):
+    """Returns (html, summary). summary has per-category + upload totals for the Slack message."""
+    api_key = api_key or os.environ["CORALOGIX_API_KEY"]
+    base = base or os.environ.get("CORALOGIX_BASE_URL", "https://api.cx498.coralogix.com")
+
+    cat_rows = {}
+    for key, prefix, _label in CATEGORIES:
+        cat_rows[key] = fetch_category(key, prefix, api_key, base, start_iso, end_iso)
+
+    upload_data = fetch_uploads(api_key, base, start_iso, end_iso)
+
+    generated_ts = datetime.now(_IST).strftime("%Y-%m-%d %H:%M:%S IST")
+    sections = "".join(_category_section(label, cat_rows[key]) for key, _prefix, label in CATEGORIES)
+    uploads_html = _uploads_section(upload_data)
+
+    completed = [f for f in upload_data["files"] if f["finish_ts"] is not None]
+    durations = [f["flow_ms"] for f in completed]
+
+    summary = {
+        "today": today,
+        "period": f"{_to_ist(start_iso)} → {_to_ist(end_iso)}",
+        "categories": {
+            key: {
+                "total": sum(r["cnt"] for r in cat_rows[key]),
+                "errors": sum(r["cnt"] for r in cat_rows[key] if r["status"] >= 400),
+            }
+            for key, _p, _l in CATEGORIES
+        },
+        "uploads_total": len(upload_data["files"]),
+        "uploads_incomplete": len(upload_data["files"]) - len(completed),
+        "uploads_avg_ms": round(sum(durations) / len(durations), 0) if durations else 0,
+    }
+
+    html = f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>doup Usage Analysis</title><style>{CSS}</style></head>
+<body><div class="container">
+<h1>doup Usage Analysis</h1>
+<div class="subtitle">Period: {_to_ist(start_iso)} &mdash; {_to_ist(end_iso)} &nbsp;|&nbsp; Service: {SUBSYSTEM} &nbsp;|&nbsp; Generated: {generated_ts}</div>
+{sections}
+{uploads_html}
+</div></body></html>"""
+
+    os.makedirs("reports", exist_ok=True)
+    out_path = f"reports/doup-analysis-{today}.html"
+    with open(out_path, "w") as f:
+        f.write(html)
+    summary["report_path"] = out_path
+    print(f"Report: {out_path}", flush=True)
+    return html, summary
