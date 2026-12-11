@@ -453,6 +453,21 @@ def fetch_uploads(api_key, base, start, end):
     finish_map = _parse_finish_rows(run_query("doup_upload_finish", _upload_finish_query(), api_key, base, start, end))
     failures = _parse_failure_rows(run_query("doup_upload_failures", _upload_failures_query(), api_key, base, start, end))
     files, orphan_fileids, unmatched_starts = _stitch_uploads(start_rows, fileid_rows, finish_map)
+
+    # one-off diagnostic: is the low file-id match rate concentrated in specific module names?
+    # (pure Python over already-fetched data — no extra query) helps tell "this module's upload
+    # path never logs the cache-push line" from "the 15s tolerance is too tight across the board"
+    by_module = {}
+    for f in files:
+        m = f["module_name"] or "(none)"
+        total, matched = by_module.setdefault(m, [0, 0])
+        by_module[m][0] += 1
+        if f["file_id"]:
+            by_module[m][1] += 1
+    for m, (total, matched) in sorted(by_module.items(), key=lambda kv: -kv[1][0]):
+        print(f"[diag] module={m!r} total={total} matched_file_id={matched} "
+              f"({round(matched/total*100) if total else 0}%)", flush=True)
+
     return {
         "files": files,
         "orphan_fileids": orphan_fileids,       # "UPLOADED to cache" with no uploadFile call in window
