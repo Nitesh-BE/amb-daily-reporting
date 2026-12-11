@@ -305,12 +305,21 @@ def _ts_seconds(v):
 
 
 def _parse_start_rows(rows):
-    """uploadFile calls -> {ts, business_id, user_id, module_name}, sorted by ts, unmatched flag."""
+    """Successful (status 200) uploadFile calls -> {ts, business_id, user_id, module_name},
+    sorted by ts. This is the authoritative "a file was uploaded" count — the file-id
+    cache-push line doesn't fire for every upload, so it can't be used to gate the total."""
     out = []
     for r in rows:
         uri = r.get("uri") or r.get("$d.p.uri") or ""
         ts = _ts_seconds(r.get("ts") or r.get("$m.timestamp"))
+        status_raw = r.get("status") or r.get("$d.p.status") or 0
         if not uri or not ts:
+            continue
+        try:
+            status = int(float(status_raw))
+        except Exception:
+            continue
+        if status != 200:
             continue
         q = parse_qs(urlparse(uri).query)
         out.append({
@@ -387,30 +396,36 @@ def _parse_failure_rows(rows):
 
 
 def _stitch_uploads(start_rows, fileid_rows, finish_map):
-    """Greedy nearest-preceding match, O(n+m): both lists are ts-sorted, so for each fileid
-    event the nearest unclaimed start within tolerance is just the most recent one in a sliding
-    window — no event is ever re-scanned once it falls out of the window. Returns a list of
-    per-file upload records."""
+    """One record per successful uploadFile call (start_rows is now the authoritative total —
+    see _parse_start_rows). For each, look for the file-id cache-push event that followed it
+    within tolerance; if found, join the finish call by that file id. A start with no matching
+    file-id event (or a file id with no finish call yet) still counts toward the total — it just
+    shows up with flow_ms=None ("not finished / unmatched") instead of being excluded.
+
+    O(n*m) over small per-day volumes (hundreds, not the query's 20000 cap) — simplicity over
+    cleverness here, since a two-pointer window buys nothing at this scale."""
     files = []
-    window = []   # unmatched start events with start.ts <= current fileid.ts, ts ascending
-    start_idx = 0
-    orphan_fileids = 0
+    claimed = [False] * len(fileid_rows)
     matched = 0
 
-    for fe in fileid_rows:
-        while start_idx < len(start_rows) and start_rows[start_idx]["ts"] <= fe["ts"]:
-            window.append(start_rows[start_idx])
-            start_idx += 1
-        while window and fe["ts"] - window[0]["ts"] > START_TO_FILEID_TOLERANCE_SEC:
-            window.pop(0)   # too old to ever match this or any later (larger-ts) fileid event
-        if not window:
-            orphan_fileids += 1
-            continue
-        se = window.pop()   # nearest preceding = most recent eligible start = smallest gap
-        matched += 1
-        finish = finish_map.get(fe["file_id"])
+    for se in start_rows:
+        best_idx = None
+        for i, fe in enumerate(fileid_rows):
+            if claimed[i]:
+                continue
+            gap = fe["ts"] - se["ts"]
+            if 0 <= gap <= START_TO_FILEID_TOLERANCE_SEC:
+                if best_idx is None or fe["ts"] < fileid_rows[best_idx]["ts"]:
+                    best_idx = i
+        file_id = None
+        finish = None
+        if best_idx is not None:
+            claimed[best_idx] = True
+            matched += 1
+            file_id = fileid_rows[best_idx]["file_id"]
+            finish = finish_map.get(file_id)
         files.append({
-            "file_id": fe["file_id"],
+            "file_id": file_id,
             "business_id": se["business_id"],
             "user_id": se["user_id"],
             "module_name": se["module_name"],
@@ -419,6 +434,7 @@ def _stitch_uploads(start_rows, fileid_rows, finish_map):
             "finish_status": finish[1] if finish else None,
             "flow_ms": (finish[0] - se["ts"]) * 1000 if finish else None,
         })
+    orphan_fileids = len(fileid_rows) - matched
     unmatched_starts = len(start_rows) - matched
     return files, orphan_fileids, unmatched_starts
 
@@ -569,9 +585,9 @@ def _uploads_section(data):
     recent = sorted(files, key=lambda f: f["start_ts"], reverse=True)[:40]
 
     def _row(f):
-        status = "⏳ in progress / not finished in window" if f["finish_ts"] is None else status_badge(f["finish_status"])
+        status = "⏳ not finished / unmatched in window" if f["finish_ts"] is None else status_badge(f["finish_status"])
         dur = fmt_minutes(f["flow_ms"]) if f["flow_ms"] is not None else "—"
-        return (f"<tr><td class='mono'>{escape_html(f['file_id'])}</td>"
+        return (f"<tr><td class='mono'>{escape_html(f['file_id']) if f['file_id'] else '—'}</td>"
                 f"<td>{escape_html(f['business_id'] or '')}</td>"
                 f"<td>{escape_html(f['module_name'] or '')}</td>"
                 f"<td>{dur}</td><td>{status}</td></tr>")
@@ -619,11 +635,14 @@ def _uploads_section(data):
 <thead><tr><th>Time (IST)</th><th>Business</th><th>Client</th><th>Status</th><th>Time Taken</th></tr></thead>
 <tbody>{failure_rows}</tbody></table></div>
 <p style="color:#999;font-size:11px;margin-top:8px">
-Flow time = time between the uploadFile request and the bulk-import/email-alert completion call for the same file id.
-{data['orphan_fileids']:,} "file id" events in this window couldn't be matched to an uploadFile call within
-{START_TO_FILEID_TOLERANCE_SEC}s (likely started just before the window) and are excluded;
-{data['unmatched_starts']:,} uploadFile calls had no matching file-id event (likely failed before persisting, or
-are counted above under uploadFile Failures).
+Files Uploaded = every successful (status 200) uploadFile call in this window — not gated by the file-id
+cache-push line below, which doesn't fire for every upload. Flow time = time between the uploadFile
+request and the bulk-import/email-alert completion call for the same file id, for the subset where both
+could be matched (within {START_TO_FILEID_TOLERANCE_SEC}s).
+{data['unmatched_starts']:,} of the uploadFile calls above had no matching file-id event in this window
+(flow time unknown — shown as "not finished / unmatched");
+{data['orphan_fileids']:,} "file id" events in this window didn't match any uploadFile call (likely started
+just before the window).
 </p>
 </div>"""
 
