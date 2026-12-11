@@ -266,12 +266,14 @@ def _upload_fileid_query():
     # performPostBulkUploadProcess fires for every upload regardless of caching state — the
     # earlier "Pushing file status UPLOADED to the cache" line only logs on a cache miss, which
     # is why it matched only ~2-4% of uploads across every module, not just a slow-tolerance issue.
+    # It also fires more than once per file (per-record/retry, not per-upload), which blew past
+    # the 20000-row cap on a busy day — groupby collapses that to one (earliest) row per file id.
     return ("source logs "
             f"| filter $l.subsystemname == '{SUBSYSTEM}' "
             "| filter $d.message:string.contains('performPostBulkUploadProcess') "
             r"| extract $d.message:string into $d.p using regexp(e=/fileMetaDataId:\s*(?<fileId>\d+)/) "
             "| filter $d.p.fileId != null "
-            "| choose $m.timestamp:number as ts, $d.p.fileId as file_id "
+            "| groupby $d.p.fileId as file_id aggregate min($m.timestamp:number) as ts "
             "| limit 20000")
 
 
