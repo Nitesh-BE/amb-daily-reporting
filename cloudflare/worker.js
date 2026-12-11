@@ -153,11 +153,10 @@ async function maybeRunDaily(env) {
   const date = ist.toISOString().slice(0, 10);            // YYYY-MM-DD (IST)
   const TTL = { expirationTtl: 2 * 24 * 3600 };
 
-  // doup daily — TEMPORARY: hardcoded to 17:00 IST for a one-off test run, decoupled from
-  // DAILY_AT below so it doesn't wait on (or get skipped by) the Ambassador's own send time.
-  // TODO: revert to DAILY_AT-based scheduling once the test confirms this fires correctly.
-  const DOUP_TEST_AT = 17 * 60 + 50;                      // 17:50 IST
-  if (env.DOUP_DAILY === "on" && mins >= DOUP_TEST_AT && !(await env.LASTSEEN.get(`doupsent:${date}`))) {
+  // doup daily — 10:30 IST, weekdays, decoupled from DAILY_AT below so it runs on its own
+  // schedule independent of the Ambassador's send time.
+  const DOUP_AT = 10 * 60 + 30;                           // 10:30 IST
+  if (env.DOUP_DAILY === "on" && mins >= DOUP_AT && !(await env.LASTSEEN.get(`doupsent:${date}`))) {
     await env.LASTSEEN.put(`doupsent:${date}`, String(Date.now()), TTL);   // set first: never double-send
     for (const ch of await dailyTargets(env)) {
       if (/^[CG]/.test(ch)) await dispatchDoup(env, 24, ch);
