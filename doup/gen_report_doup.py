@@ -7,13 +7,18 @@ URI : ...; Client : ...; Status : ...; Time Taken : ...ms ]" line on subsystem
 
 Uploads are asynchronous and have no single log line with both a file id and a duration, so
 the flow is stitched together from three signals, joined by file id / nearest timestamp:
-  1. start  — "API Exchange log [...URI : /doup/upload/{businessId}/uploadFile?...]"
-              (has businessId/userId/moduleName in the query string, but no file id yet —
-              the id is only in the HTTP response body)
+  1. start  — "API Exchange log [...URI : /doup/upload/{businessId}/uploadFile?...]" OR
+              "...URI : /doup/upload/{businessId}/bulk-upload/ui?...]" (the UI bulk-upload
+              flow — same businessId/userId/moduleName query params, different path). Neither
+              has a file id yet — it's only in the HTTP response body.
   2. file id — "Pushing file status UPLOADED to the cache for file id <id>", logged moments
               later in the same request, which is what ties a file id back to a start event
   3. finish — "API Exchange log [...URI : /doup/upload/bulk-import/email-alert/<id>...]",
               called once background processing completes
+
+Verified against a DB export of upload_file_metadata (538 rows/24h): the uploadFile-only query
+undercounted by ~66 rows, and ~52 of those were bulk-upload/ui calls — confirming both paths are
+needed for "Files Uploaded" to track DB-persisted volume.
 
 Called by doup_runner.py:  html, summary = generate(start_iso, end_iso, today)
 """
@@ -241,10 +246,12 @@ def fetch_category(key, prefix, excludes, api_key, base, start, end):
 # ── uploads (row-level, stitched together) ────────────────────────────────────
 
 def _upload_start_query():
+    # two entry points persist a file: the plain uploadFile API, and the UI bulk-upload flow
+    # (/bulk-upload/ui) — same businessId/userId/moduleName query params on both.
     return ("source logs "
             f"| filter $l.subsystemname == '{SUBSYSTEM}' "
             "| filter $d.message:string.contains('API Exchange log') "
-            "| filter $d.message:string.contains('/uploadFile') "
+            "| filter $d.message:string.contains('/uploadFile') || $d.message:string.contains('/bulk-upload/ui') "
             f"| extract $d.message:string into $d.p using regexp(e=/{EXTRACT_RE}/) "
             "| filter $d.p.uri != null "
             "| choose $m.timestamp:number as ts, $d.p.uri as uri, $d.p.status as status "
@@ -273,12 +280,13 @@ def _upload_finish_query():
 
 
 def _upload_failures_query():
-    """uploadFile calls that failed outright (never even got a file id) — distinct from a file
-    that got a file id but whose bulk-import/email-alert completion call later errored."""
+    """uploadFile/bulk-upload-ui calls that failed outright (never even got a file id) —
+    distinct from a file that got a file id but whose bulk-import/email-alert completion call
+    later errored."""
     return ("source logs "
             f"| filter $l.subsystemname == '{SUBSYSTEM}' "
             "| filter $d.message:string.contains('API Exchange log') "
-            "| filter $d.message:string.contains('/uploadFile') "
+            "| filter $d.message:string.contains('/uploadFile') || $d.message:string.contains('/bulk-upload/ui') "
             f"| extract $d.message:string into $d.p using regexp(e=/{EXTRACT_RE}/) "
             "| filter $d.p.uri != null "
             "| filter $d.p.status:number >= 400 "
@@ -439,32 +447,7 @@ def _stitch_uploads(start_rows, fileid_rows, finish_map):
     return files, orphan_fileids, unmatched_starts
 
 
-def _diag_upload_coverage(api_key, base, start, end):
-    """One-off diagnostic: compares 'uploadFile' anywhere in the message vs. the stricter
-    'API Exchange log' + '/uploadFile' pre-extraction match, to localize a gap between our
-    parsed total and an external ground truth (a DB count came in at 527 vs 458 parsed here).
-    If the two numbers match the row count _upload_start_query returns, the gap isn't in our
-    filtering/extraction — it's that Coralogix itself has fewer '/uploadFile' log lines than
-    the DB has persisted files for the same window (different log path, window mismatch, etc)."""
-    broad = ("source logs "
-             f"| filter $l.subsystemname == '{SUBSYSTEM}' "
-             "| filter $d.message:string.contains('uploadFile') "
-             "| choose $m.timestamp:number as ts "
-             "| limit 20000")
-    pre_extract = ("source logs "
-                   f"| filter $l.subsystemname == '{SUBSYSTEM}' "
-                   "| filter $d.message:string.contains('API Exchange log') "
-                   "| filter $d.message:string.contains('/uploadFile') "
-                   "| choose $m.timestamp:number as ts "
-                   "| limit 20000")
-    n_broad = len(run_query("diag_uploadFile_broad", broad, api_key, base, start, end))
-    n_pre = len(run_query("diag_uploadFile_preextract", pre_extract, api_key, base, start, end))
-    print(f"[diag] 'uploadFile' anywhere in message (any subsystem log line): {n_broad}; "
-          f"'API Exchange log' containing '/uploadFile' (pre-extraction): {n_pre}", flush=True)
-
-
 def fetch_uploads(api_key, base, start, end):
-    _diag_upload_coverage(api_key, base, start, end)
     start_rows = _parse_start_rows(run_query("doup_upload_start", _upload_start_query(), api_key, base, start, end))
     fileid_rows = _parse_fileid_rows(run_query("doup_upload_fileid", _upload_fileid_query(), api_key, base, start, end))
     finish_map = _parse_finish_rows(run_query("doup_upload_finish", _upload_finish_query(), api_key, base, start, end))
