@@ -11,8 +11,12 @@ the flow is stitched together from three signals, joined by file id / nearest ti
               "...URI : /doup/upload/{businessId}/bulk-upload/ui?...]" (the UI bulk-upload
               flow — same businessId/userId/moduleName query params, different path). Neither
               has a file id yet — it's only in the HTTP response body.
-  2. file id — "Pushing file status UPLOADED to the cache for file id <id>", logged moments
-              later in the same request, which is what ties a file id back to a start event
+  2. file id — "[BulkUploadPostProcessServiceImpl] performPostBulkUploadProcess for
+              fileMetaDataId:<id> ..." — fires for every upload regardless of caching state.
+              (An earlier version used "Pushing file status UPLOADED to the cache for file
+              id <id>", but that's a cache-miss-only log line — it matched only ~2-4% of
+              uploads across every module, confirmed via a per-module match-rate diagnostic,
+              not a tolerance-window issue.)
   3. finish — "API Exchange log [...URI : /doup/upload/bulk-import/email-alert/<id>...]",
               called once background processing completes
 
@@ -259,10 +263,13 @@ def _upload_start_query():
 
 
 def _upload_fileid_query():
+    # performPostBulkUploadProcess fires for every upload regardless of caching state — the
+    # earlier "Pushing file status UPLOADED to the cache" line only logs on a cache miss, which
+    # is why it matched only ~2-4% of uploads across every module, not just a slow-tolerance issue.
     return ("source logs "
             f"| filter $l.subsystemname == '{SUBSYSTEM}' "
-            "| filter $d.message:string.contains('Pushing file status UPLOADED to the cache for file id') "
-            r"| extract $d.message:string into $d.p using regexp(e=/file id\s+(?<fileId>\d+)/) "
+            "| filter $d.message:string.contains('performPostBulkUploadProcess') "
+            r"| extract $d.message:string into $d.p using regexp(e=/fileMetaDataId:\s*(?<fileId>\d+)/) "
             "| filter $d.p.fileId != null "
             "| choose $m.timestamp:number as ts, $d.p.fileId as file_id "
             "| limit 20000")
