@@ -71,6 +71,16 @@ def fmt_ms(ms):
         return str(ms)
 
 
+def fmt_minutes(ms):
+    """Upload flow times run from seconds to many minutes, unlike the sub-second HTTP response
+    times fmt_ms handles — minutes reads better for this scale, with seconds below one minute."""
+    try:
+        ms = float(ms)
+        return f"{ms/60000:.1f}m" if ms >= 60000 else f"{ms/1000:.0f}s"
+    except Exception:
+        return str(ms)
+
+
 def status_badge(code):
     try:
         code = int(code)
@@ -172,32 +182,47 @@ def category_query(prefix):
             "| filter $d.p.uri != null "
             "| redact $d.p.uri matching /\\b[0-9]+\\b/ to '*' "
             "| create $d.p.path from splitParts($d.p.uri, '?', 1) "
-            "| groupby $d.p.path, $d.p.status aggregate count() as cnt, "
+            "| groupby $d.p.path as path, $d.p.status as status aggregate count() as cnt, "
             "avg($d.p.time:number) as avg_ms, max($d.p.time:number) as max_ms "
             "| orderby cnt desc | limit 300")
+
+
+def _field(r, *names):
+    """Try several candidate key spellings for a result field — groupby/choose aliasing in
+    DataPrime can come back flattened, dotted, or prefixed depending on the query shape, and we
+    have no way to inspect Coralogix's actual response shape outside a live run."""
+    for n in names:
+        if n in r and r[n] not in (None, ""):
+            return r[n]
+    return None
 
 
 def fetch_category(key, prefix, api_key, base, start, end):
     rows = run_query(f"doup_{key}", category_query(prefix), api_key, base, start, end)
     parsed = []
     for r in rows:
-        path = r.get("path") or r.get("$d.p.path") or ""
-        status_raw = r.get("status") or r.get("$d.p.status") or 0
-        cnt = int(float(r.get("cnt") or r.get("count") or 0))
+        path = _field(r, "path", "$d.p.path", "d.p.path") or ""
+        status_raw = _field(r, "status", "$d.p.status", "d.p.status") or 0
+        cnt = int(float(_field(r, "cnt", "count") or 0))
         try:
             status = int(float(status_raw))
         except Exception:
             continue
         try:
-            avg_ms = float(r.get("avg_ms") or 0)
+            avg_ms = float(_field(r, "avg_ms") or 0)
         except Exception:
             avg_ms = 0
         try:
-            max_ms = float(r.get("max_ms") or 0)
+            max_ms = float(_field(r, "max_ms") or 0)
         except Exception:
             max_ms = 0
         if path and cnt >= 1:
             parsed.append({"path": path, "status": status, "cnt": cnt, "avg_ms": avg_ms, "max_ms": max_ms})
+    if rows and not parsed:
+        # the aggregated query came back with rows but none parsed into usable records — field
+        # name guesswork failed again; dump the first raw row so the actual shape is visible
+        # in the Actions log instead of silently reporting zero.
+        print(f"[doup_{key}] {len(rows)} raw rows but 0 parsed — first row: {rows[0]!r}", flush=True)
     return parsed
 
 
@@ -479,8 +504,8 @@ def _uploads_section(data):
     biz_sorted = sorted(by_business.items(), key=lambda kv: kv[1]["cnt"], reverse=True)[:30]
     biz_rows = "".join(
         f"<tr><td>{escape_html(b)}</td><td>{d['cnt']:,}</td>"
-        f"<td>{fmt_ms(sum(d['durations'])/len(d['durations'])) if d['durations'] else '—'}</td>"
-        f"<td>{fmt_ms(max(d['durations'])) if d['durations'] else '—'}</td></tr>"
+        f"<td>{fmt_minutes(sum(d['durations'])/len(d['durations'])) if d['durations'] else '—'}</td>"
+        f"<td>{fmt_minutes(max(d['durations'])) if d['durations'] else '—'}</td></tr>"
         for b, d in biz_sorted
     ) or _empty_row(4)
 
@@ -488,7 +513,7 @@ def _uploads_section(data):
 
     def _row(f):
         status = "⏳ in progress / not finished in window" if f["finish_ts"] is None else status_badge(f["finish_status"])
-        dur = fmt_ms(f["flow_ms"]) if f["flow_ms"] is not None else "—"
+        dur = fmt_minutes(f["flow_ms"]) if f["flow_ms"] is not None else "—"
         return (f"<tr><td class='mono'>{escape_html(f['file_id'])}</td>"
                 f"<td>{escape_html(f['business_id'] or '')}</td>"
                 f"<td>{escape_html(f['module_name'] or '')}</td>"
@@ -503,8 +528,8 @@ def _uploads_section(data):
   <div class="stat"><div class="num">{total:,}</div><div class="label">Files Uploaded</div></div>
   <div class="stat"><div class="num orange">{incomplete:,}</div><div class="label">Not Finished / Unmatched</div></div>
   <div class="stat"><div class="num red">{len(failed):,}</div><div class="label">Finished with Error</div></div>
-  <div class="stat"><div class="num">{fmt_ms(avg_ms)}</div><div class="label">Avg Flow Time</div></div>
-  <div class="stat"><div class="num orange">{fmt_ms(max_ms)}</div><div class="label">Max Flow Time</div></div>
+  <div class="stat"><div class="num">{fmt_minutes(avg_ms)}</div><div class="label">Avg Flow Time</div></div>
+  <div class="stat"><div class="num orange">{fmt_minutes(max_ms)}</div><div class="label">Max Flow Time</div></div>
 </div>
 <div style="display:flex;gap:16px;flex-wrap:wrap">
   <div style="flex:1;min-width:260px">

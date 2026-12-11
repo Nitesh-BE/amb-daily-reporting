@@ -37,9 +37,9 @@ def slack_text(summary, win):
         c = cats[key]
         pct = round(c["errors"] / c["total"] * 100, 1) if c["total"] else 0
         lines.append(f"{label}: **{fmt(c['total'])}** requests · {fmt(c['errors'])} errors ({pct}%)")
-    avg_s = round(summary["uploads_avg_ms"] / 1000, 1)
+    avg_min = round(summary["uploads_avg_ms"] / 60000, 1)
     lines.append(f"📤 Uploads: **{fmt(summary['uploads_total'])}** files · "
-                 f"{fmt(summary['uploads_incomplete'])} not finished in window · avg flow time {avg_s}s")
+                 f"{fmt(summary['uploads_incomplete'])} not finished in window · avg flow time {avg_min}m")
     lines += ["", "📎 Full report attached below — download and open in a browser."]
     return "\n".join(lines)
 
