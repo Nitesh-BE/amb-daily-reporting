@@ -150,20 +150,23 @@ async function maybeRunDaily(env) {
   const dow = ist.getUTCDay();                            // 0=Sun .. 6=Sat (IST)
   if (dow === 0 || dow === 6) return;                     // weekdays only
   const mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
-  const [dh, dm] = (env.DAILY_AT || "10:00").split(":").map(Number);
-  const at = dh * 60 + (dm || 0);                         // send time, minutes after IST midnight
-  if (mins < at) return;                                  // before send time
   const date = ist.toISOString().slice(0, 10);            // YYYY-MM-DD (IST)
   const TTL = { expirationTtl: 2 * 24 * 3600 };
 
-  // doup daily — once per IST weekday at/after DAILY_AT, to the same Slack channels
-  // as the Ambassador daily. Own KV flag, so it never affects the AMB phases below.
-  if (env.DOUP_DAILY === "on" && !(await env.LASTSEEN.get(`doupsent:${date}`))) {
+  // doup daily — TEMPORARY: hardcoded to 17:00 IST for a one-off test run, decoupled from
+  // DAILY_AT below so it doesn't wait on (or get skipped by) the Ambassador's own send time.
+  // TODO: revert to DAILY_AT-based scheduling once the test confirms this fires correctly.
+  const DOUP_TEST_AT = 17 * 60;                           // 17:00 IST
+  if (env.DOUP_DAILY === "on" && mins >= DOUP_TEST_AT && !(await env.LASTSEEN.get(`doupsent:${date}`))) {
     await env.LASTSEEN.put(`doupsent:${date}`, String(Date.now()), TTL);   // set first: never double-send
     for (const ch of await dailyTargets(env)) {
       if (/^[CG]/.test(ch)) await dispatchDoup(env, 24, ch);
     }
   }
+
+  const [dh, dm] = (env.DAILY_AT || "10:00").split(":").map(Number);
+  const at = dh * 60 + (dm || 0);                         // send time, minutes after IST midnight
+  if (mins < at) return;                                  // before send time
 
   // Phase A — send once, at/after 10:00
   if (!(await env.LASTSEEN.get(`dsent:${date}`))) {
