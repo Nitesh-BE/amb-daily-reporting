@@ -68,7 +68,7 @@ python alert.py --dry-run --last 60
 ## Schedule (live setup)
 
 ```
-every 5 min, if ON:  Cloudflare Worker "login-alerter-timer" -> GitHub workflow login-alerter.yml -> alert.py -> #amb-daily-report
+every 5 min, if ON:  Cloudflare Worker "login-alerter-timer" -> AMB Worker (has the GitHub token) -> GitHub workflow login-alerter.yml -> alert.py -> #amb-daily-report
 button in Slack:     AMB Worker (receives all clicks of the Slack app) -> login-alerter-timer -> same workflow
 ```
 
@@ -77,7 +77,7 @@ button in Slack:     AMB Worker (receives all clicks of the Slack app) -> login-
 | `login-alerter/cloudflare/` | The timer, the ON/OFF flag and the two pinned messages. Its own Worker, not the AMB one. Deploy by hand: `cd login-alerter/cloudflare && wrangler deploy` |
 | `.github/workflows/login-alerter.yml` | Runs the script. The channel and what is muted are set here |
 
-- The Worker needs one secret, `GITHUB_TOKEN`: a fine-grained token for this repo only, with **Actions: read and write**. When it expires, alerts stop.
+- The Worker has no secrets. The AMB Worker starts the workflow for it (`LoginRuns` in `cloudflare/worker.js`) with its own `GITHUB_TOKEN`. When that token expires, alerts stop, and so do the AMB, MCP and doup reports.
 - State between runs is kept in the GitHub Actions cache.
 - This repo is public, so are its run logs. A normal run prints counts only; do not run `--dry-run` in the workflow.
 

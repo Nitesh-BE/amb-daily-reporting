@@ -660,3 +660,24 @@ async function dispatchMcp(env, inputs) {
   });
   return resp.ok;
 }
+
+// ── Login alerter ────────────────────────────────────────────────────────────
+// Starts the Login Alerter workflow with this Worker's GitHub token. Not reachable from the internet:
+// a named export can only be called through a service binding (login-alerter/cloudflare/wrangler.toml).
+export const LoginRuns = {
+  async fetch(request, env) {
+    if (!env.GITHUB_TOKEN) return new Response("", { status: 503 });
+    const { since, last, requester } = await request.json();
+    const inputs = Object.fromEntries(Object.entries({ since, last, requester }).filter(([, v]) => v).map(([k, v]) => [k, String(v)]));
+    const repo = env.GITHUB_REPO || "Nitesh-BE/amb-daily-reporting";
+    const resp = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/login-alerter.yml/dispatches`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "amb-bot-worker", "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ ref: "main", inputs }),
+    });
+    return new Response(null, { status: resp.status });
+  },
+};
