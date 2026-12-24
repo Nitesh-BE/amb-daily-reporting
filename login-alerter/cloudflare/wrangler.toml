@@ -1,0 +1,15 @@
+# Timer for the login alerter. Separate from the AMB Worker in /cloudflare.
+name = "login-alerter-timer"
+main = "worker.js"
+compatibility_date = "2026-08-01"
+workers_dev = false      # no public URL
+preview_urls = false
+
+[vars]
+GITHUB_REPO = "Nitesh-BE/amb-daily-reporting"
+
+[triggers]
+# Every 5 minutes, offset by 2 so it does not start together with the AMB and doup reports.
+crons = ["2-59/5 * * * *"]
+
+# Secret (wrangler secret put GITHUB_TOKEN): fine-grained token, this repo only, Actions: read and write

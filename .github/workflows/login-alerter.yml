@@ -1,0 +1,64 @@
+name: Login Alerter
+
+# Started every 5 minutes by the Cloudflare Worker in login-alerter/cloudflare.
+# Independent of the Ambassador (daily-report*.yml), MCP and doup pipelines. See login-alerter/README.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "Past range to post, start (e.g. 2026-12-24T05:00:00Z). Leave empty for a normal run"
+        required: false
+      end:
+        description: "Past range to post, end"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: login-alerter
+  cancel-in-progress: false
+
+jobs:
+  alert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -q requests
+
+      # Remembers which failures were already alerted
+      - uses: actions/cache/restore@v4
+        with:
+          path: login-alerter/state.json
+          key: login-alerter-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: login-alerter-state-
+
+      - name: Check the login flow and alert
+        env:
+          CORALOGIX_API_KEY:      ${{ secrets.CORALOGIX_API_KEY }}
+          CORALOGIX_API_BASE_URL: ${{ secrets.CORALOGIX_BASE_URL }}
+          SLACK_BOT_TOKEN:        ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_CHANNEL_ID:       C0C6XSPQP8W      # #amb-daily-report
+          IGNORE_CODES:           "1003,2163"      # wrong password, account locked
+          STATE_FILE:             login-alerter/state.json
+          START:                  ${{ inputs.start }}
+          END:                    ${{ inputs.end }}
+        run: |
+          if [ -n "$START$END" ]; then
+            python login-alerter/alert.py --start "$START" --end "$END"
+          else
+            python login-alerter/alert.py
+          fi
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: login-alerter/state.json
+          key: login-alerter-state-${{ github.run_id }}-${{ github.run_attempt }}

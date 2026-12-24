@@ -1,0 +1,456 @@
+{
+ "business_detail_db_down": [
+  {
+   "ts": 1798089846713423700,
+   "app": "corebusiness-paid-v2-services-java-backend",
+   "traceId": "d4234e1766904f064862a0e1655bc248",
+   "logger": "com.example.business.web.exception.handler.APIExceptionHandler",
+   "message": "Exception occured : {} ",
+   "exType": "org.springframework.transaction.CannotCreateTransactionException",
+   "stack": "org.springframework.transaction.CannotCreateTransactionException: Could not open JPA EntityManager for transaction\nCaused by: java.lang.reflect.UndeclaredThrowableException\nCaused by: java.lang.reflect.InvocationTargetException\nCaused by: java.lang.reflect.UndeclaredThrowableException\nCaused by: java.lang.reflect.InvocationTargetException\nCaused by: java.sql.SQLTransientConnectionException: Platform-Replica - Connection is not available, request timed out after 4000ms (total=126, active=126, idle=0, waiting=9)\nCaused by: java.sql.SQLNonTransientConnectionException: Too many connections"
+  },
+  {
+   "ts": 1798089846716042200,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "d4234e1766904f064862a0e1655bc248",
+   "logger": "com.example.ambassador.external.service.impl.GenericRestClientServiceImpl",
+   "message": "[GenericRestService:handleRestClientException]  exception occurred",
+   "exType": "org.springframework.web.client.HttpServerErrorException",
+   "stack": "org.springframework.web.client.HttpServerErrorException$InternalServerError: 500  on POST request for \"http://corebusiness.example.com/v1/business/detail/12345\": \"{\"code\":500,\"message\":\"Could not open JPA EntityManager for transaction\"}\""
+  },
+  {
+   "ts": 1798089846718112800,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "d4234e1766904f064862a0e1655bc248",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "handleCustomException occurred : ",
+   "exType": "com.example.ambassador.exception.CustomException",
+   "stack": "com.example.ambassador.exception.CustomException: Something went wrong. Please check logs"
+  },
+  {
+   "ts": 1798089846718216900,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "d4234e1766904f064862a0e1655bc248",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "Custom Exception occurred with errorCode :5001 errorCode and message:Something went wrong. Please check logs",
+   "exType": null,
+   "stack": null
+  }
+ ],
+ "business_detail_no_core_line": [
+  {
+   "ts": 1798090190765319100,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "2e75726b815f3bcf581d50cb7ba84ad0",
+   "logger": "com.example.ambassador.external.service.impl.GenericRestClientServiceImpl",
+   "message": "[GenericRestService:handleRestClientException]  exception occurred",
+   "exType": "org.springframework.web.client.HttpServerErrorException",
+   "stack": "org.springframework.web.client.HttpServerErrorException$InternalServerError: 500  on POST request for \"http://corebusiness.example.com/v1/business/detail/12345\": \"{\"code\":500,\"message\":\"Could not open JPA EntityManager for transaction\"}\""
+  },
+  {
+   "ts": 1798090190766252000,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "2e75726b815f3bcf581d50cb7ba84ad0",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "handleCustomException occurred : ",
+   "exType": "com.example.ambassador.exception.CustomException",
+   "stack": "com.example.ambassador.exception.CustomException: Something went wrong. Please check logs"
+  },
+  {
+   "ts": 1798090190766266900,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "2e75726b815f3bcf581d50cb7ba84ad0",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "Custom Exception occurred with errorCode :5001 errorCode and message:Something went wrong. Please check logs",
+   "exType": null,
+   "stack": null
+  }
+ ],
+ "wrong_password": [
+  {
+   "ts": 1797860186978343600,
+   "app": "corebusiness-paid-v2-services-java-backend",
+   "traceId": "9ee3d0e06c7167e156f9a45f0b35a0ed",
+   "logger": "com.example.business.service.utils.RSAEncryptDecrypt",
+   "message": "error occurred in decryptPassword : {} ",
+   "exType": "java.io.IOException",
+   "stack": "java.io.IOException: Bad Base64 input character decimal 33 in array position 14"
+  },
+  {
+   "ts": 1797860186978611100,
+   "app": "corebusiness-paid-v2-services-java-backend",
+   "traceId": "9ee3d0e06c7167e156f9a45f0b35a0ed",
+   "logger": "com.example.business.aspect.BaseLoggingAspect",
+   "message": "Method LoginResponse com.example.business.service.impl.LoginServiceImpl.dashboardNormalLogin(LoginRequest,String,boolean) threw exception: ",
+   "exType": "com.example.business.core.exceptions.BusinessException",
+   "stack": "com.example.business.core.exceptions.BusinessException:  User name or password is not valid"
+  },
+  {
+   "ts": 1797860186978833700,
+   "app": "corebusiness-paid-v2-services-java-backend",
+   "traceId": "9ee3d0e06c7167e156f9a45f0b35a0ed",
+   "logger": "com.example.business.web.exception.handler.APIExceptionHandler",
+   "message": "BusinessException occured :  User name or password is not valid with code :USER_NAME_PASSWORD_INVALID ",
+   "exType": null,
+   "stack": null
+  },
+  {
+   "ts": 1797860186980175800,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "9ee3d0e06c7167e156f9a45f0b35a0ed",
+   "logger": "com.example.ambassador.external.service.impl.GenericRestClientServiceImpl",
+   "message": "[GenericRestService:handle4XXExceptions]  exception occurred",
+   "exType": "org.springframework.web.client.HttpClientErrorException",
+   "stack": "org.springframework.web.client.HttpClientErrorException$BadRequest: 400  on POST request for \"http://corebusiness.example.com/user/dashboard/login\": \"{\"code\":1003,\"message\":\" User name or password is not valid\"}\""
+  },
+  {
+   "ts": 1797860186980933700,
+   "app": "corebusiness-paid-v2-services-java-backend",
+   "traceId": "9ee3d0e06c7167e156f9a45f0b35a0ed",
+   "logger": "com.example.business.service.utils.RSAEncryptDecrypt",
+   "message": "error occurred in decryptPassword : {} ",
+   "exType": "java.io.IOException",
+   "stack": "java.io.IOException: Bad Base64 input character decimal 33 in array position 14"
+  },
+  {
+   "ts": 1797860187082947900,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "9ee3d0e06c7167e156f9a45f0b35a0ed",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "handleExternalCallException occurred : ",
+   "exType": "com.example.ambassador.exception.ExternalCallException",
+   "stack": "com.example.ambassador.exception.ExternalCallException: API call client exception"
+  },
+  {
+   "ts": 1797860187082966600,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "9ee3d0e06c7167e156f9a45f0b35a0ed",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "ExternalCallException occurred in system BUSINESS: ErrorResponse(code=12345, message= User name or password is not valid, errorAttributes=null, errorDetails=null, status=null, detail=null, requestId=null) due to API_CALL_CLIENT_EXCEPTION",
+   "exType": null,
+   "stack": null
+  }
+ ],
+ "unknown_email": [
+  {
+   "ts": 1797769334295146700,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "8c3682c947c7ced94e312202a48c6736",
+   "logger": "com.example.ambassador.external.service.impl.GenericRestClientServiceImpl",
+   "message": "[GenericRestService:handle4XXExceptions]  exception occurred",
+   "exType": "org.springframework.web.client.HttpClientErrorException",
+   "stack": "org.springframework.web.client.HttpClientErrorException$BadRequest: 400  on POST request for \"http://corebusiness.example.com/user/dashboard/login\": \"{\"code\":1003,\"message\":\" User name or password is not valid\"}\""
+  },
+  {
+   "ts": 1797769334302232300,
+   "app": "corebusiness-paid-v2-services-java-backend",
+   "traceId": "8c3682c947c7ced94e312202a48c6736",
+   "logger": "com.example.business.web.exception.handler.APIExceptionHandler",
+   "message": "BusinessException occured : User with given email id not found with code :USER_EMAIL_NOT_FOUND_PUBLIC_API ",
+   "exType": null,
+   "stack": null
+  },
+  {
+   "ts": 1797769334304949300,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "8c3682c947c7ced94e312202a48c6736",
+   "logger": "com.example.ambassador.external.service.impl.GenericRestClientServiceImpl",
+   "message": "[GenericRestService:handle4XXExceptions]  exception occurred",
+   "exType": "org.springframework.web.client.HttpClientErrorException",
+   "stack": "org.springframework.web.client.HttpClientErrorException$NotFound: 404  on GET request for \"http://corebusiness.example.com/v1/user/details/emailId\": \"{\"code\":1189,\"message\":\"User with given email id not found\"}\""
+  },
+  {
+   "ts": 1797769334305505400,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "8c3682c947c7ced94e312202a48c6736",
+   "logger": "com.example.ambassador.user.service.impl.UserServiceImpl",
+   "message": "Error while sending the failed login attempt for auditing: someone@example.com",
+   "exType": null,
+   "stack": null
+  },
+  {
+   "ts": 1797769334306972600,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "8c3682c947c7ced94e312202a48c6736",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "handleExternalCallException occurred : ",
+   "exType": "com.example.ambassador.exception.ExternalCallException",
+   "stack": "com.example.ambassador.exception.ExternalCallException: API call client exception"
+  },
+  {
+   "ts": 1797769334307178100,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "8c3682c947c7ced94e312202a48c6736",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "ExternalCallException occurred in system BUSINESS: ErrorResponse(code=12345, message= User name or password is not valid, errorAttributes=null, errorDetails=null, status=null, detail=null, requestId=null) due to API_CALL_CLIENT_EXCEPTION",
+   "exType": null,
+   "stack": null
+  }
+ ],
+ "account_locked": [
+  {
+   "ts": 1798062119809443400,
+   "app": "corebusiness-paid-v2-services-java-backend",
+   "traceId": "eca623fc7953965b9b167fad9877217b",
+   "logger": "com.example.business.aspect.BaseLoggingAspect",
+   "message": "Method LoginResponse com.example.business.service.impl.LoginServiceImpl.dashboardNormalLogin(LoginRequest,String,boolean) threw exception: ",
+   "exType": "com.example.business.core.exceptions.BusinessException",
+   "stack": "com.example.business.core.exceptions.BusinessException: Your account access has been temporarily blocked owing to multiple failed attempts.  You may try again after 30 minutes."
+  },
+  {
+   "ts": 1798062119809689400,
+   "app": "corebusiness-paid-v2-services-java-backend",
+   "traceId": "eca623fc7953965b9b167fad9877217b",
+   "logger": "com.example.business.web.exception.handler.APIExceptionHandler",
+   "message": "BusinessException occured : Your account access has been temporarily blocked owing to multiple failed attempts.  You may try again after 30 minutes. with code :LOGIN_ATTEMPT_LIMIT_EXCEEDS ",
+   "exType": null,
+   "stack": null
+  },
+  {
+   "ts": 1798062119811374200,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "eca623fc7953965b9b167fad9877217b",
+   "logger": "com.example.ambassador.external.service.impl.GenericRestClientServiceImpl",
+   "message": "[GenericRestService:handle4XXExceptions]  exception occurred",
+   "exType": "org.springframework.web.client.HttpClientErrorException",
+   "stack": "org.springframework.web.client.HttpClientErrorException$BadRequest: 400  on POST request for \"http://corebusiness.example.com/user/dashboard/login\": \"{\"code\":2163,\"message\":\"Your account access has been temporarily blocked owing to multiple failed attempts.  You may try again after 30 minutes.\"}\""
+  },
+  {
+   "ts": 1798062119816879700,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "eca623fc7953965b9b167fad9877217b",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "handleExternalCallException occurred : ",
+   "exType": "com.example.ambassador.exception.ExternalCallException",
+   "stack": "com.example.ambassador.exception.ExternalCallException: API call client exception"
+  },
+  {
+   "ts": 1798062119816898700,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "eca623fc7953965b9b167fad9877217b",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "ExternalCallException occurred in system BUSINESS: ErrorResponse(code=12345, message=Your account access has been temporarily blocked owing to multiple failed attempts.  You may try again after 30 minutes., errorAttributes=null, errorDetails=null, status=null, detail=null, requestId=null) due to API_CALL_CLIENT_EXCEPTION",
+   "exType": null,
+   "stack": null
+  }
+ ],
+ "user_id_undefined": [
+  {
+   "ts": 1798039249680823700,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "5e1c1410ae5c9be08d454e91b05df1b8",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "handleGenericException occurred : ",
+   "exType": "org.springframework.web.method.annotation.MethodArgumentTypeMismatchException",
+   "stack": "org.springframework.web.method.annotation.MethodArgumentTypeMismatchException: Method parameter 'userId': Failed to convert value of type 'java.lang.String' to required type 'java.lang.Integer'; For input string: \"undefined\"\nCaused by: java.lang.NumberFormatException: For input string: \"undefined\""
+  }
+ ],
+ "core_html_503": [
+  {
+   "ts": 1797229590102481900,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "279b8121dab4cd9c0d193f8648d49b5a",
+   "logger": "com.example.ambassador.external.service.impl.GenericRestClientServiceImpl",
+   "message": "[GenericRestService:handleRestClientException]  exception occurred",
+   "exType": "org.springframework.web.client.HttpServerErrorException",
+   "stack": "org.springframework.web.client.HttpServerErrorException$ServiceUnavailable: 503 Service Temporarily Unavailable on POST request for \"http://corebusiness.example.com/user/dashboard/login\": \"<html><EOL><EOL><head><title>503 Service Temporarily Unavailable</title></head><EOL><EOL><body><EOL><EOL><center><h1>503 Service Temporarily Unavailable</h1></center><EOL><EOL></body><EOL><EOL></html><EOL><EOL>\""
+  },
+  {
+   "ts": 1797229590102643100,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "279b8121dab4cd9c0d193f8648d49b5a",
+   "logger": "com.example.ambassador.external.service.impl.GenericRestClientServiceImpl",
+   "message": " Exception parsing error response Unexpected character ('<' (code 60)): expected a valid value (JSON String, Number, Array, Object or token 'null', 'true' or 'false')\n at [Source: REDACTED (`StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled); line: 1, column: 1]",
+   "exType": null,
+   "stack": null
+  },
+  {
+   "ts": 1797229591106614900,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "279b8121dab4cd9c0d193f8648d49b5a",
+   "logger": "com.example.ambassador.external.service.impl.GenericRestClientServiceImpl",
+   "message": "[GenericRestService:handleRestClientException]  exception occurred",
+   "exType": "org.springframework.web.client.HttpServerErrorException",
+   "stack": "org.springframework.web.client.HttpServerErrorException$ServiceUnavailable: 503 Service Temporarily Unavailable on GET request for \"http://corebusiness.example.com/v1/user/details/emailId\": \"<html><EOL><EOL><head><title>503 Service Temporarily Unavailable</title></head><EOL><EOL><body><EOL><EOL><center><h1>503 Service Temporarily Unavailable</h1></center><EOL><EOL></body><EOL><EOL></html><EOL><EOL>\""
+  },
+  {
+   "ts": 1797229591106714100,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "279b8121dab4cd9c0d193f8648d49b5a",
+   "logger": "com.example.ambassador.external.service.impl.GenericRestClientServiceImpl",
+   "message": " Exception parsing error response Unexpected character ('<' (code 60)): expected a valid value (JSON String, Number, Array, Object or token 'null', 'true' or 'false')\n at [Source: REDACTED (`StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled); line: 1, column: 1]",
+   "exType": null,
+   "stack": null
+  },
+  {
+   "ts": 1797229591106821900,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "279b8121dab4cd9c0d193f8648d49b5a",
+   "logger": "com.example.ambassador.user.service.impl.UserServiceImpl",
+   "message": "Error while sending the failed login attempt for auditing: someone@example.com",
+   "exType": null,
+   "stack": null
+  },
+  {
+   "ts": 1797229591107272100,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "279b8121dab4cd9c0d193f8648d49b5a",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "handleExternalCallException occurred : ",
+   "exType": "com.example.ambassador.exception.ExternalCallException",
+   "stack": "com.example.ambassador.exception.ExternalCallException: API call is not successful"
+  },
+  {
+   "ts": 1797229591107363100,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "279b8121dab4cd9c0d193f8648d49b5a",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "ExternalCallException occurred in system BUSINESS: API call is not successful due to API_CALL_FAILED",
+   "exType": "com.example.ambassador.exception.ExternalCallException",
+   "stack": "com.example.ambassador.exception.ExternalCallException: API call is not successful"
+  }
+ ],
+ "core_timeout_sso": [
+  {
+   "ts": 1797838065064487800,
+   "app": "corebusiness-paid-v2-services-java-backend",
+   "traceId": "8b56cf41b9e248890ede7f6e63ff6f91",
+   "logger": "org.springframework.aop.interceptor.SimpleAsyncUncaughtExceptionHandler",
+   "message": "Unexpected exception occurred invoking async method: public void com.example.business.service.impl.AsyncCallerServiceImpl.updateLastlogin(java.lang.Integer,java.lang.Integer,java.lang.String,boolean,java.lang.String,java.lang.Integer)",
+   "exType": "org.springframework.transaction.CannotCreateTransactionException",
+   "stack": "org.springframework.transaction.CannotCreateTransactionException: Could not open JPA EntityManager for transaction\nCaused by: java.lang.reflect.UndeclaredThrowableException\nCaused by: java.lang.reflect.InvocationTargetException\nCaused by: java.lang.reflect.UndeclaredThrowableException\nCaused by: java.lang.reflect.InvocationTargetException\nCaused by: java.sql.SQLTransientConnectionException: Platform-Master - Connection is not available, request timed out after 4915ms (total=22, active=22, idle=0, waiting=18)"
+  },
+  {
+   "ts": 1797838079214470000,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "8b56cf41b9e248890ede7f6e63ff6f91",
+   "logger": "com.example.ambassador.external.service.impl.GenericRestClientServiceImpl",
+   "message": "[GenericRestService:handleRestClientException]  exception occurred",
+   "exType": "org.springframework.web.client.ResourceAccessException",
+   "stack": "org.springframework.web.client.ResourceAccessException: I/O error on POST request for \"http://corebusiness.example.com/user/dashboard/sso/login\": Read timed out\nCaused by: java.net.SocketTimeoutException: Read timed out"
+  },
+  {
+   "ts": 1797838079214827600,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "8b56cf41b9e248890ede7f6e63ff6f91",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "handleTimeoutException occurred : ",
+   "exType": "com.example.ambassador.exception.SocketTimeOutException",
+   "stack": "com.example.ambassador.exception.SocketTimeOutException: Request is taking too long to complete. Please try after some time"
+  },
+  {
+   "ts": 1797838079214847800,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "8b56cf41b9e248890ede7f6e63ff6f91",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "Timeout Exception occurred in system BUSINESS: ErrorResponse(code=12345, message=Request is taking too long to complete. Please try after some time, errorAttributes=null, errorDetails=null, status=null, detail=null, requestId=null) due to SOCKET_TIMEOUT",
+   "exType": null,
+   "stack": null
+  },
+  {
+   "ts": 1797838079688462700,
+   "app": "corebusiness-paid-v2-services-java-backend",
+   "traceId": "8b56cf41b9e248890ede7f6e63ff6f91",
+   "logger": "com.example.business.web.exception.handler.APIExceptionHandler",
+   "message": "Exception occured : {} ",
+   "exType": "org.springframework.transaction.CannotCreateTransactionException",
+   "stack": "org.springframework.transaction.CannotCreateTransactionException: Could not open JPA EntityManager for transaction\nCaused by: java.lang.reflect.UndeclaredThrowableException\nCaused by: java.lang.reflect.InvocationTargetException\nCaused by: java.lang.reflect.UndeclaredThrowableException\nCaused by: java.lang.reflect.InvocationTargetException\nCaused by: java.sql.SQLTransientConnectionException: Platform-Master - Connection is not available, request timed out after 4919ms (total=22, active=22, idle=0, waiting=19)"
+  }
+ ],
+ "bizapps_timeout": [
+  {
+   "ts": 1796929089592129600,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "d799db74053c2e2b5c6d1c4bcbbf4d96",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "handleCustomException occurred : ",
+   "exType": "com.example.ambassador.exception.CustomException",
+   "stack": "com.example.ambassador.exception.CustomException: Something went wrong. Please check logs"
+  },
+  {
+   "ts": 1796929089592144700,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "d799db74053c2e2b5c6d1c4bcbbf4d96",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "Custom Exception occurred with errorCode :5001 errorCode and message:Something went wrong. Please check logs",
+   "exType": null,
+   "stack": null
+  },
+  {
+   "ts": 1796929104606750700,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "d799db74053c2e2b5c6d1c4bcbbf4d96",
+   "logger": "com.example.ambassador.external.service.impl.GenericRestClientServiceImpl",
+   "message": "[GenericRestService:handleRestClientException]  exception occurred",
+   "exType": "org.springframework.web.client.ResourceAccessException",
+   "stack": "org.springframework.web.client.ResourceAccessException: I/O error on GET request for \"http://bizappsapi.example.com/operations/billing/getbillinginfo\": Read timed out\nCaused by: java.net.SocketTimeoutException: Read timed out"
+  },
+  {
+   "ts": 1796929104606934800,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "d799db74053c2e2b5c6d1c4bcbbf4d96",
+   "logger": "com.example.ambassador.bizapps.service.impl.BizappsServiceImpl",
+   "message": "Exception occured while fetching the business billing details from bizapps service due to :{}",
+   "exType": "com.example.ambassador.exception.SocketTimeOutException",
+   "stack": "com.example.ambassador.exception.SocketTimeOutException: Request is taking too long to complete. Please try after some time"
+  }
+ ],
+ "missing_password": [
+  {
+   "ts": 1797769061360282000,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "e678db914fb0b45ada5b81893b0e30e4",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "handleAmbassadorException occurred : ",
+   "exType": "com.example.ambassador.exception.AmbassadorException",
+   "stack": "com.example.ambassador.exception.AmbassadorException: Invalid password"
+  },
+  {
+   "ts": 1797769061360301300,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "e678db914fb0b45ada5b81893b0e30e4",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": " Exception occurred with errorCode : 4001 errorCode and message: Invalid password",
+   "exType": null,
+   "stack": null
+  }
+ ],
+ "user_id_db_down": [
+  {
+   "ts": 1798089362367032400,
+   "app": "corebusiness-paid-v2-services-java-backend",
+   "traceId": "7f165d0a2207f4f6673a61c355e4c0e3",
+   "logger": "com.example.business.web.exception.handler.APIExceptionHandler",
+   "message": "Exception occured : {} ",
+   "exType": "java.lang.reflect.UndeclaredThrowableException",
+   "stack": "java.lang.reflect.UndeclaredThrowableException\nCaused by: java.lang.reflect.InvocationTargetException\nCaused by: java.lang.reflect.UndeclaredThrowableException\nCaused by: java.lang.reflect.InvocationTargetException\nCaused by: java.sql.SQLTransientConnectionException: Platform-Replica - Connection is not available, request timed out after 4000ms (total=110, active=110, idle=0, waiting=25)\nCaused by: java.sql.SQLNonTransientConnectionException: Too many connections"
+  },
+  {
+   "ts": 1798089362368852500,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "7f165d0a2207f4f6673a61c355e4c0e3",
+   "logger": "com.example.ambassador.external.service.impl.GenericRestClientServiceImpl",
+   "message": "[GenericRestService:handleRestClientException]  exception occurred",
+   "exType": "org.springframework.web.client.HttpServerErrorException",
+   "stack": "org.springframework.web.client.HttpServerErrorException$InternalServerError: 500  on GET request for \"http://corebusiness.example.com/v1/reseller/view\": \"{\"code\":500}\""
+  },
+  {
+   "ts": 1798089362369402900,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "7f165d0a2207f4f6673a61c355e4c0e3",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "handleInternalServerException occurred : ",
+   "exType": null,
+   "stack": "InternalServerException(system=BUSINESS, errorResponse=ErrorResponse(code=500, message=null, errorAttributes=null, errorDetails=null, status=null, detail=null, requestId=null))"
+  },
+  {
+   "ts": 1798089362369440300,
+   "app": "ambassador-v2-service-java-backend",
+   "traceId": "7f165d0a2207f4f6673a61c355e4c0e3",
+   "logger": "com.example.ambassador.exception.handler.AmbassadorExceptionHandler",
+   "message": "Internal Server Exception occurred in system BUSINESS: ErrorResponse(code=500, message=null, errorAttributes=null, errorDetails=null, status=null, detail=null, requestId=null) due to API_CALL_SERVER_EXCEPTION",
+   "exType": null,
+   "stack": null
+  }
+ ]
+}
