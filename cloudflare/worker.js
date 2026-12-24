@@ -539,6 +539,11 @@ async function handleSlackInteract(request, env, ctx) {
 
   if (p.type === "block_actions") {
     const act = (p.actions || [])[0] || {};
+    // Login alerter buttons: handled by its own Worker (login-alerter/cloudflare), not here
+    if (String(act.action_id || "").startsWith("login_")) {
+      try { await env.LOGIN_ALERTER.fetch("https://login-alerter/interact", { method: "POST", body: JSON.stringify(p) }); } catch {}
+      return new Response("", { status: 200 });
+    }
     const channel = (p.channel || {}).id || (p.container || {}).channel_id || "";
     if (act.action_id === "mcp_open" && channel === mcpChannel(env)) {
       try { await openMcpModal(env, p.trigger_id, channel); } catch {}

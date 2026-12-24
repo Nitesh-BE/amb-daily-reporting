@@ -22,3 +22,8 @@ crons = ["* * * * *"]
 [[kv_namespaces]]
 binding = "LASTSEEN"
 id = "31aa44633f0b43b1bacd1f2f1ce489da"
+
+# Slack sends every button click of this app here; clicks on the login alerter's messages are passed on to its own Worker
+[[services]]
+binding = "LOGIN_ALERTER"
+service = "login-alerter-timer"

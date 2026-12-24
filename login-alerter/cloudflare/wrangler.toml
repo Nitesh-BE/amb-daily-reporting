@@ -1,15 +1,20 @@
-# Timer for the login alerter. Separate from the AMB Worker in /cloudflare.
+# Login alerter: timer + its two Slack messages. Separate from the AMB Worker in /cloudflare.
 name = "login-alerter-timer"
 main = "worker.js"
 compatibility_date = "2026-08-01"
-workers_dev = false      # no public URL
+workers_dev = false      # no public URL: only the AMB Worker can call it (service binding)
 preview_urls = false
 
 [vars]
 GITHUB_REPO = "Nitesh-BE/amb-daily-reporting"
+CHANNEL     = "C0C6XSPQP8W"      # #amb-daily-report: buttons work only here
 
 [triggers]
 # Every 5 minutes, offset by 2 so it does not start together with the AMB and doup reports.
 crons = ["2-59/5 * * * *"]
+
+[[kv_namespaces]]
+binding = "STATE"                # the ON/OFF flag
+id = "8f5d63003d8847b6adecf7c96ccb8b67"
 
 # Secret (wrangler secret put GITHUB_TOKEN): fine-grained token, this repo only, Actions: read and write

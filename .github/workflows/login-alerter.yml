@@ -1,23 +1,34 @@
 name: Login Alerter
 
-# Started every 5 minutes by the Cloudflare Worker in login-alerter/cloudflare.
+# Started by the Cloudflare Worker in login-alerter/cloudflare: every 5 minutes while login alerts are ON,
+# and when someone presses "Check now" in Slack.
 # Independent of the Ambassador (daily-report*.yml), MCP and doup pipelines. See login-alerter/README.md.
 
 on:
   workflow_dispatch:
     inputs:
+      since:
+        description: "Live run: ignore failures before this time (epoch seconds)"
+        required: false
+      last:
+        description: "Check now: post everything that failed in the last N minutes"
+        required: false
+      requester:
+        description: "Check now: Slack user id"
+        required: false
       start:
-        description: "Past range to post, start (e.g. 2026-12-24T05:00:00Z). Leave empty for a normal run"
+        description: "Check a past range: start (e.g. 2026-12-24T05:00:00Z)"
         required: false
       end:
-        description: "Past range to post, end"
+        description: "Check a past range: end"
         required: false
 
 permissions:
   contents: read
 
+# Live runs never overlap. Checks run on their own, so neither blocks or cancels the other.
 concurrency:
-  group: login-alerter
+  group: login-alerter-${{ (inputs.last || inputs.start) && github.run_id || 'live' }}
   cancel-in-progress: false
 
 jobs:
@@ -33,8 +44,9 @@ jobs:
 
       - run: pip install -q requests
 
-      # Remembers which failures were already alerted
+      # Remembers which failures were already alerted, and the Slack message of each open problem
       - uses: actions/cache/restore@v4
+        if: ${{ !inputs.last && !inputs.start }}
         with:
           path: login-alerter/state.json
           key: login-alerter-state-${{ github.run_id }}-${{ github.run_attempt }}
@@ -47,18 +59,24 @@ jobs:
           SLACK_BOT_TOKEN:        ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_CHANNEL_ID:       C0C6XSPQP8W      # #amb-daily-report
           IGNORE_CODES:           "1003,2163"      # wrong password, account locked
+          IGNORE_MESSAGES:        "Invalid password"
           STATE_FILE:             login-alerter/state.json
+          SINCE:                  ${{ inputs.since }}
+          LAST:                   ${{ inputs.last }}
+          REQUESTER:              ${{ inputs.requester }}
           START:                  ${{ inputs.start }}
           END:                    ${{ inputs.end }}
         run: |
-          if [ -n "$START$END" ]; then
+          if [ -n "$LAST" ]; then
+            python login-alerter/alert.py --last "$LAST" --requester "$REQUESTER"
+          elif [ -n "$START$END" ]; then
             python login-alerter/alert.py --start "$START" --end "$END"
           else
-            python login-alerter/alert.py
+            python login-alerter/alert.py --since "${SINCE:-0}"
           fi
 
       - uses: actions/cache/save@v4
-        if: always()
+        if: ${{ always() && !inputs.last && !inputs.start }}
         with:
           path: login-alerter/state.json
           key: login-alerter-state-${{ github.run_id }}-${{ github.run_attempt }}
